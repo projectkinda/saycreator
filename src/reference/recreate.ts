@@ -760,7 +760,7 @@ export function accentPhrase(headline: string, accent: string, within?: string):
   return best;
 }
 
-export function textsOf(s: SlideLike, handle: string): Partial<Record<RecreateRole, string>> & { accent?: string; accents?: string[]; accentWithin?: (string | undefined)[]; accentStyle?: 'marker' | 'text' } {
+export function textsOf(s: SlideLike, handle: string): Partial<Record<RecreateRole, string>> & { accent?: string; accents?: string[]; accentWithin?: (string | undefined)[]; accentStyle?: 'marker' | 'text'; accentItalic?: boolean } {
   // The accent is a phrase, or {phrase, style}: style "marker" sets it on a bar of the accent colour, "text" colours the words.
   // One phrase, or up to 3 (a list of phrases or {phrase, style}); the first one's style counts.
   const accAll = Array.isArray(s.accent) ? (s.accent as unknown[]) : [s.accent as unknown];
@@ -774,6 +774,8 @@ export function textsOf(s: SlideLike, handle: string): Partial<Record<RecreateRo
   const accentPhrase0 = accPhrases[0] ?? '';
   const accStyle = acc && typeof acc === 'object' ? (acc as { style?: unknown }).style : undefined;
   const accentStyle = accStyle === 'marker' || accStyle === 'text' ? accStyle : undefined;
+  // Round AX D: the style sets its accent in an italic face (deco.italicAccent): the face marks the words, so a tint that matches the text colour needs no marker bar
+  const accentItalic = !!(acc && typeof acc === 'object' && (acc as { italic?: unknown }).italic === true);
   const items = Array.isArray(s.items) ? (s.items as unknown[]).map(str).filter(Boolean) : [];
   // A slide with "steps" (2 to 5 short texts) shows them one per row, in place of its body.
   const steps = Array.isArray(s.steps) ? (s.steps as unknown[]).map(str).filter(Boolean).slice(0, 5) : [];
@@ -790,6 +792,7 @@ export function textsOf(s: SlideLike, handle: string): Partial<Record<RecreateRo
     ...(accPhrases.length > 1 ? { accents: accPhrases } : {}),
     ...within,
     ...(accentStyle ? { accentStyle } : {}),
+    ...(accentItalic ? { accentItalic } : {}),
   };
 }
 
@@ -891,7 +894,8 @@ export function fillRecreate(rec: RecreateSpec, texts: Partial<Record<RecreateRo
           notes.push('The accent colour has under 3:1 contrast against the background as text, so the phrase is set on a marker.');
         }
         // A tint that cannot be told from the text colour (a sand accent on cream text: under 1.8:1) marks nothing the eye can see at phone size: the phrase goes on a marker bar instead.
-        if (style === 'text') {
+        // (Round AX D: not for an accent the style sets in its italic face: the italic is the mark)
+        if (style === 'text' && !(texts as { accentItalic?: boolean }).accentItalic) {
           const tc = typeof filled.style.color === 'string' ? (filled.style.color.startsWith('$') ? (rec.palette as Record<string, string | undefined>)[filled.style.color.slice(1)] : filled.style.color) : rec.palette.text;
           if (tc && /^#[0-9a-f]{6}$/i.test(tc) && /^#[0-9a-f]{6}$/i.test(runColour) && contrastOf(runColour, tc) < 1.8) {
             style = 'marker';

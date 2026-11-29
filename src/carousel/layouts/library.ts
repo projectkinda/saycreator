@@ -82,7 +82,9 @@ export const withAccent = (slide0: Record<string, unknown>, headline: string, f:
   if (!items.length) return slide;
   // a marker bar is matched word by word: a trailing full stop on the headline would stop it from matching the last accent word
   if (st.accentStyle === 'marker' && typeof slide.headline === 'string') slide = { ...slide, headline: slide.headline.replace(/[.,;:]+$/, '') };
-  return { ...slide, accent: items.length === 1 ? { ...items[0], style: st.accentStyle } : items.map((x) => ({ ...x, style: st.accentStyle })) };
+  // Round AX D: a style whose accent device is the italic (and not a marker) marks the accent with the italic face on every ground (devices.accentDevices)
+  const italic = !!st.deco?.italicAccent && !st.devices.marker && st.accentStyle === 'text' ? { italic: true } : {};
+  return { ...slide, accent: items.length === 1 ? { ...items[0], style: st.accentStyle, ...italic } : items.map((x) => ({ ...x, style: st.accentStyle, ...italic })) };
 };
 /** A headline of three words or fewer is set big (up to 220 px, the statement mechanism puts it back after the engine's fit): the longest word must still fit the width. */
 const heroTitle = (d: Draw, text: string, align: 'left' | 'center', size = 140, gap = 0, lines = 3) => {
