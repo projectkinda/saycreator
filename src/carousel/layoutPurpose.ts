@@ -147,7 +147,8 @@ export function purposeGrid(entries: PurposeEntry[], failed: ReadonlySet<string>
       if (!p) continue;
       for (const t of tiles) t.more = t.more.filter((x) => x !== l);
       const f = fitOf(l);
-      const reason = f === 'off' ? (failed.has(l) ? o.reasons?.[l] ?? NOT_DRAWN : e.reason ?? 'This slide\'s photo does not fit it.') : undefined;
+      // a layout the model already rules out keeps its own reason; one that could not be drawn says why the drawing refused it
+      const reason = f === 'off' ? ((!e.enabled ? e.reason : failed.has(l) ? o.reasons?.[l] ?? NOT_DRAWN : e.reason) ?? 'This slide\'s photo does not fit it.') : undefined;
       tiles.push({ purpose: { ...p, id: p.layouts.length > 1 ? `${p.id}-${l}` : p.id, name: purposeLabel(l), layouts: [l as LayoutId] }, best: l, more: [], current: false, fit: f, ...(reason ? { reason } : {}) });
       if (p.layouts.length === 1) for (let k = off.length - 1; k >= 0; k--) if (off[k].purpose.id === p.id) off.splice(k, 1);
     }
