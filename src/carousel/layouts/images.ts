@@ -1010,6 +1010,16 @@ export const CARD_MAX = 560;
 const CARD_EDGE = 24;
 const CARD_SIDE = 48;
 const CARD_INNER = 40;
+/**
+ * Round AV: the card's inner padding at the top and at the bottom. The engine keeps a text clear of the edge of the block it sits in (4% of the slide's width, recreate.ts innerOf), and on a
+ * style whose cards cast a hard shadow it takes the shadow's copy (offset down by the shadow) as that block. With less padding than that, the title's box is cut at the top and a short
+ * headline no longer fits it (style-7: 7 px). So the padding is at least the engine's, measured from the shadow's copy when there is one; never less than CARD_INNER.
+ */
+const cardPad = (st: LayoutStyle): { top: number; bottom: number } => {
+  const keep = Math.ceil(SLIDE_W * 0.04);
+  const hs = st.deco?.hardShadow && rad(st) >= 20 ? st.deco.hardShadow : 0;
+  return { top: Math.max(CARD_INNER, keep + hs), bottom: Math.max(CARD_INNER, keep - hs) };
+};
 export const PHOTO_CARD_LAYOUTS: LayoutDef[] = [
   {
     id: 'photo-card', label: 'Photo with a text card', shapes: ['photo', 'explainer'], variants: ['card at the bottom', 'card at the top'],
@@ -1039,12 +1049,13 @@ export const PHOTO_CARD_LAYOUTS: LayoutDef[] = [
           t.text('title', head, { x, w, size: 76, max: 84, weight: 800, font: 'h', lines: 3, min: 48, gap: body ? 20 : 0 });
           if (body) t.text('body', body, { x, w, size: 44, max: 48, lines: 5, min: 44, lh: 1.3 });
         };
-        const h = Math.min(CARD_MAX, heightOf(d, texts) + 2 * CARD_INNER);
+        const pad = cardPad(st);
+        const h = Math.min(CARD_MAX, heightOf(d, texts) + pad.top + pad.bottom);
         const bottomY = ZONE_BOTTOM - CARD_EDGE - h;
         const topY = ZONE_TOP + CARD_EDGE;
         const y = top ? topY : bottomY;
         card = { x: CARD_SIDE, y, w: SLIDE_W - 2 * CARD_SIDE, h, bottomY, topY };
-        inner = { y0: y + CARD_INNER, y1: y + h - CARD_INNER };
+        inner = { y0: y + pad.top, y1: y + h - pad.bottom };
         // the card in the card colour: the words sit on it, never on the photo
         d.rect(CARD_SIDE, y, SLIDE_W - 2 * CARD_SIDE, h, '$surface', { rx: rad(st) });
         d.y = inner.y0;
