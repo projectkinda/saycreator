@@ -3,7 +3,7 @@
   "name": "editorial-collage",
   "title": "Warm editorial collage",
   "description": "Warm and personal: stories, lessons learned and how-tos told by a person.",
-  "suits": { "tones": ["friendly", "clear"], "keywords": ["i", "my", "we", "our", "me", "story", "learned", "lesson", "journey", "week", "year", "started", "mistake", "honest", "tried", "personal", "newsletter", "community", "cafe", "regulars", "customers", "team"], "slideTypes": ["content", "beforeafter", "quote"] },
+  "suits": { "tones": ["friendly", "clear"], "keywords": ["story", "learned", "lesson", "journey", "week", "year", "started", "mistake", "honest", "tried", "personal", "newsletter", "community", "cafe", "regulars", "customers", "team"], "slideTypes": ["content", "beforeafter", "quote"] },
   "version": "1.0.0",
   "basedOn": {
     "cluster": "editorial-collage",

@@ -254,7 +254,7 @@ export function MakeIt({ images, scriptBox, scriptMode, onScriptMode, doc, optio
             <span className="field-label" id="cr-tone-l">Tone</span>
             <div role="group" aria-labelledby="cr-tone-l" className="chip-group">
               {TONES.map((t) => (
-                <button key={t.id} type="button" className="chip-btn" aria-pressed={options.tone === t.id} disabled={busy} title={t.how} onClick={() => setOptions({ tone: t.id })}>
+                <button key={t.id} type="button" className="chip-btn" aria-pressed={options.tone === t.id} disabled={busy} title={t.how} onClick={() => setOptions({ tone: t.id, toneChosen: true })}>
                   {t.label}
                 </button>
               ))}

@@ -40,8 +40,15 @@ export interface GenerateOptions {
   /** Round O: "Keep every sentence of my text" (unset = on). On: the picked count is the target and the writer may add up to 2 slides so no sentence is lost; off: exactly the picked count, and
    * sentences may be left out (the notice lists them). Only the NEXT writer call reads it. */
   keepEverySentence?: boolean;
+  /** Round AS: true once the person clicked a tone (the default tone, untouched, is not a choice). */
+  toneChosen?: boolean;
 }
 export const DEFAULT_OPTIONS: GenerateOptions = { slides: 7, tone: 'clear', autoStyle: true, handle: '', platform: null };
+/**
+ * Round AS: the tone "Pick for me" may count, or null when the person never chose one. A tone other than the default was chosen; the default tone counts only when the person
+ * clicked it (toneChosen). A project saved before Round AS that has the default tone has no toneChosen, so it is read as not chosen (a deliberate "Clear" then cannot be told apart).
+ */
+export const chosenTone = (o: Pick<GenerateOptions, 'tone' | 'toneChosen'>): Tone | null => (o.toneChosen || o.tone !== DEFAULT_OPTIONS.tone ? o.tone : null);
 
 export interface Doc {
   version: 1;

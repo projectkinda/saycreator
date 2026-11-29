@@ -29,13 +29,14 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
-export function pickStyle(input: { text: string; tone: Tone; slideTypes: string[]; styles: LoadedStyle[]; writerSuggestion?: string | null }): StylePick {
+/** `tone`: the tone the person chose, or null when they left the default (Round AS: then no style gets tone points, so the words of the text choose among all the styles). */
+export function pickStyle(input: { text: string; tone: Tone | null; slideTypes: string[]; styles: LoadedStyle[]; writerSuggestion?: string | null }): StylePick {
   const w = words(input.text);
   const scores: StyleScore[] = input.styles.map((st) => {
     const su = st.spec.suits ?? {};
     const reasons: string[] = [];
     let score = 0;
-    if (su.tones?.includes(input.tone)) {
+    if (input.tone && su.tones?.includes(input.tone)) {
       score += 3;
       reasons.push(`it suits a ${input.tone} tone`);
     }

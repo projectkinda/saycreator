@@ -6,7 +6,7 @@ import { Icon } from '../components/Icon';
 import { composeStyled, type StyledSlide } from '../image-engine/styles/compose';
 import { useDocumentTitle } from '../useDocumentTitle';
 import { validateScript, validateScriptText, exampleScript, formatOf, scriptPrompt, SLIDE_RANGE, type Format, type ScriptResult } from './script';
-import { DEFAULT_OPTIONS, patches } from './doc';
+import { DEFAULT_OPTIONS, chosenTone, patches } from './doc';
 import { MakeIt, runDesign, runGenerate, useWriters, type GenState } from './MakeIt';
 import { DeckFlags, DesignedCard } from './DesignedCard';
 import { NewStyleFlow } from './NewStyleFlow';
@@ -346,7 +346,7 @@ function StylePicker({ format, value, auto, onAuto, onPick, onNewStyle, newStyle
               <svg viewBox="0 0 48 48" width="44" height="44" fill="currentColor"><path d="M24 4l4.2 11.8L40 20l-11.8 4.2L24 36l-4.2-11.8L8 20l11.8-4.2z" /><path d="M38 30l1.8 5.2L45 37l-5.2 1.8L38 44l-1.8-5.2L31 37l5.2-1.8z" opacity=".7" /></svg>
             </span>
             <strong>Pick for me</strong>
-            <span className="small muted">The writer chooses the style that suits your text and tone.</span>
+            <span className="small muted">Pick for me chooses a style that suits your text and tone. Or choose one yourself.</span>
           </button>
         </li>
         {styles.map((st) => {
@@ -579,7 +579,7 @@ export default function CarouselPage() {
     // the same choices as a written deck: a built-in preset or a reference style goes to the library; "Pick for me" chooses by the tone and the words of the script
     const refPack = doc.style === ACTIVE_STYLE ? (activeReference()?.pack ?? null) : null;
     const presetsOnly = carouselStyles().filter((x) => !isUserStyle(x.spec.name));
-    const pickPre = options.autoStyle && doc.style !== ACTIVE_STYLE && !templateRoute() && presetsOnly.length ? pickStyle({ text: scriptText(script), tone: options.tone, slideTypes: script.slides.map((x) => x.type), styles: presetsOnly, writerSuggestion: null }) : null;
+    const pickPre = options.autoStyle && doc.style !== ACTIVE_STYLE && !templateRoute() && presetsOnly.length ? pickStyle({ text: scriptText(script), tone: chosenTone(options), slideTypes: script.slides.map((x) => x.type), styles: presetsOnly, writerSuggestion: null }) : null;
     const presetName = doc.style === ACTIVE_STYLE ? null : pickPre?.name ?? doc.style;
     const presetPack = presetName ? presetPackFor(presetName) : null;
     const plan = chooseRoute({ style: pickPre ? presetName! : doc.style, activeStyle: ACTIVE_STYLE, pack: refPack, mode: doc.style === ACTIVE_STYLE ? options.mode : undefined, presetPack, format: doc.format });
@@ -930,7 +930,7 @@ export default function CarouselPage() {
     const refPack = doc.style === ACTIVE_STYLE ? (activeReference()?.pack ?? null) : null;
     // A built-in preset is drawn by the layout library. "Pick for me" chooses the preset BEFORE the call (from the tone and the words of the text: the slide types are not known yet).
     const presetsOnly = carouselStyles().filter((x) => !isUserStyle(x.spec.name));
-    const pickPre = options.autoStyle && doc.style !== ACTIVE_STYLE && !templateRoute() && !quickAfter && presetsOnly.length ? pickStyle({ text: doc.topic, tone: options.tone, slideTypes: [], styles: presetsOnly, writerSuggestion: null }) : null;
+    const pickPre = options.autoStyle && doc.style !== ACTIVE_STYLE && !templateRoute() && !quickAfter && presetsOnly.length ? pickStyle({ text: doc.topic, tone: chosenTone(options), slideTypes: [], styles: presetsOnly, writerSuggestion: null }) : null;
     const presetName = doc.style === ACTIVE_STYLE ? null : pickPre?.name ?? doc.style;
     const presetPack = presetName ? presetPackFor(presetName) : null;
     const plan = chooseRoute({ style: pickPre ? presetName! : doc.style, activeStyle: ACTIVE_STYLE, pack: refPack, mode: quickAfter ? 'quick' : doc.style === ACTIVE_STYLE ? options.mode : undefined, presetPack, format: doc.format });
@@ -973,7 +973,7 @@ export default function CarouselPage() {
     const { result } = r;
     const known = carouselStyles().map((x) => x.spec.name);
     // "Pick for me": scored from the tone, the words of the text and the slide types; the writer's own suggestion counts one point.
-    const pick = options.autoStyle ? pickStyle({ text: doc.topic, tone: options.tone, slideTypes: result.script.slides.map((x) => x.type), styles: carouselStyles(), writerSuggestion: result.style && known.includes(result.style) ? result.style : null }) : null;
+    const pick = options.autoStyle ? pickStyle({ text: doc.topic, tone: chosenTone(options), slideTypes: result.script.slides.map((x) => x.type), styles: carouselStyles(), writerSuggestion: result.style && known.includes(result.style) ? result.style : null }) : null;
     // A designed deck keeps the reference style it was designed from; "Pick for me" only applies to the template route.
     const style = routeNote.route === 'designed' ? presetUsed : pick ? pick.name : null;
     const withHandle = { ...result.script, brand: { ...result.script.brand, handle: options.handle.trim() || result.script.brand.handle } };
