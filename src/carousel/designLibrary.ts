@@ -32,6 +32,7 @@ import { namePass } from './pictureNames';
 import { heroPass, picturePass, screenshotPass, separatePictureRuns, type PictureSwap } from './picturePass';
 import { isTallShot, shapePass, tallShotTooSmall, type ShapeRow } from './photoShape';
 import { rescuePass, type RescueRow } from './pictureRescue';
+import { photoVarietyRule, varietyPass, type VarietyRow } from './photoVariety';
 import { isPhotoOnly } from './layouts/photoOnly';
 import { addPhotoSlides, SLIDES_MAX, type PhotoSlideAdded } from './photoSlides';
 import type { Picked } from './layouts';
@@ -1351,6 +1352,8 @@ export interface LibraryReport {
   photoShape?: ShapeRow[];
   /** Round Q: every picture the passes left unused, and where the rescue pass put it (or why it stays unused). */
   pictureRescue?: RescueRow[];
+  /** Round AR: the slides the photo-arrangement rule looked at (photoVariety.ts): what each showed, what it became (null: kept) and why. */
+  photoVariety?: VarietyRow[];
   /** Round R: the photo slides the code added (the writer made `slidesBefore` slides): where each is, its layout and its pictures. */
   photoSlidesAdded?: { count: number; slidesBefore: number; slides: PhotoSlideAdded[] };
   /** Round S: the slides the person removed and moved in Edit slides (slideEdit.ts). A redraw keeps it; a new deck has none. */
@@ -1691,6 +1694,22 @@ export async function applyPictureRescue(specs0: SlideSpec[], look: Look, style:
   }, (deck) => deckRotation(deck, look, style));
   return { specs: specs0.map((s, k) => (rs.moved.includes(k) ? rs.specs[k] : s)), swaps: rs.swaps, rows: rs.rows };
 }
+/**
+ * Round AR: no two neighbouring slides with the same photo arrangement (photoVariety.ts): measured on the slides as drawn, after the photo-shape step and the rescue (and again after a retry).
+ * Only the second slide of a pair changes (its mirror look, then another layout that keeps every word); no model call.
+ */
+export async function applyPhotoVariety(specs0: SlideSpec[], look: Look, style: LayoutStyle, handle: string, ctx?: CtaCtx): Promise<{ specs: SlideSpec[]; swaps: PictureSwap[]; rows: VarietyRow[] }> {
+  if (!look.images?.length) return { specs: specs0, swaps: [], rows: [] };
+  const placed = placeImages(specs0, deckRotation(specs0, look, style).variants, look.images);
+  const vp = await varietyPass(placed, look, async (sp, i, v, deck) => {
+    if (slideProblems(sp, look, ctx).length) return null;
+    const rc = deckRotation(deck, look, style).cuts[i];
+    const d = await drawOne(sp, v, style, { handle, index: i, total: deck.length, cut: rc.cut, invert: rc.invert, density: sp.density ?? 'normal', ground: rc.ground });
+    return d.built && !d.problems.length ? d.built : null;
+  }, (deck) => deckRotation(deck, look, style));
+  const moved = new Set(vp.swaps.map((w) => w.slide - 1));
+  return { specs: specs0.map((s, k) => (moved.has(k) ? vp.specs[k] : s)), swaps: vp.swaps, rows: vp.rows };
+}
 export interface OwnScript { title: string; specs: SlideSpec[]; script: CarouselScript; /** Per slide: 'simple' = the simple (prose) layout because the text is long; 'kept' = no layout fits, the words are kept and the slide is drawn with the style's template. */ marks?: ('simple' | 'kept' | null)[] }
 export async function designLibraryDeck(req: WriteRequest, look: Look, handle: string, p: WriteProvider, signal: AbortSignal, onPhase: (ph: 'writing' | 'retrying') => void = () => undefined, own?: OwnScript): Promise<GenerateResult & { designed: Designed }> {
   const t0 = performance.now();
@@ -1866,6 +1885,14 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     pictureSwaps.push(...rs.swaps);
     rescueRows = rs.rows;
   }
+  // Round AR: no two neighbouring slides with the same photo arrangement (photoVariety.ts)
+  let varietyRows: VarietyRow[] = [];
+  if (look.images?.length && photoVarietyRule.on) {
+    const vr = await applyPhotoVariety(specs, look, style, handle, ctaCtx);
+    specs = vr.specs;
+    pictureSwaps.push(...vr.swaps);
+    varietyRows = vr.rows;
+  }
   let { out: drawn, rot } = await drawAll();
   const failing = () => new Map<number, string[]>([...drawn].filter(([, d]) => d.problems.length || !d.built).map(([i, d]) => [i, d.problems.length ? d.problems : ['it could not be drawn']]));
   const retries: LibraryReport['retries'] = [];
@@ -1935,6 +1962,13 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
       const ln = keepListNumbers(specs, req.text);
       specs = ln.specs;
       tr.trims.push(...ln.trims);
+      // Round AR: and the photo arrangements again (a redone or kept slide may now repeat its neighbour's)
+      if (look.images?.length && photoVarietyRule.on) {
+        const vr = await applyPhotoVariety(specs, look, style, handle, ctaCtx);
+        specs = vr.specs;
+        pictureSwaps.push(...vr.swaps);
+        varietyRows = [...varietyRows.filter((r) => !vr.rows.some((x) => x.slide === r.slide)), ...vr.rows].sort((a, b) => a.slide - b.slide);
+      }
     }
     // Round R: the retry's answer gets the button check too, before a preset's card closing could carry its label as a caption
     {
@@ -2168,6 +2202,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     ...(pictureSwaps.length ? { pictureSwaps } : {}),
     ...(shapeRows.length ? { photoShape: shapeRows } : {}),
     ...(rescueRows.length ? { pictureRescue: rescueRows } : {}),
+    ...(varietyRows.length ? { photoVariety: varietyRows } : {}),
     ...(repairs.length ? { repairs } : {}),
     ...(writes.length ? { writes } : {}),
     ...(pictureUse ? { pictureUse } : {}),

@@ -60,7 +60,7 @@ export function mergeIntoSibling(base: Fields, to: string): Fields | null {
 }
 
 /** Is this a good home: the picture fills its slot within the budget, or drawn whole it covers 55% of the slot; a tall screenshot at least 22% of the slide's width. */
-function goodHome(fit: PhotoFit, p: PicInfo): boolean {
+export function goodHome(fit: PhotoFit, p: PicInfo): boolean {
   if (isTallShot(p)) return fit.widthShare >= TALL_SHOT_MIN;
   if (fit.whole) return fit.slotShare >= SHAPE_KEEP_SHARE;
   return fit.crop <= (isScreenshot(p) ? CROP_BUDGET : PHOTO_CROP_BUDGET) + 1e-6;
