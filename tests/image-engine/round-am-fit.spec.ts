@@ -104,6 +104,11 @@ const WRITER = JSON.stringify({ title: '5 small habits', slides: [
   S('photo-cover', { headline: 'Look for reflections', intro: 'Puddles, windows and wet streets give you a second picture for free.' }),
   S('cta-pair', { headline: 'Save this for your next shoot', button1: 'Save this', button2: 'Tell me', line2: "Tell me which one you'll try first." }),
 ] });
+/**
+ * Round AV: the same deck with a closing whose buttons repeat nothing (neither starts the headline or the line), so the deck keeps them as buttons (Round AT's closing rule leaves it alone).
+ * AM4 runs the Layout tab's "leaves out" question on it; AM4a checks the closing above, whose buttons do repeat.
+ */
+const WRITER_KEEP = JSON.stringify({ ...JSON.parse(WRITER), slides: [...JSON.parse(WRITER).slides.slice(0, 3), S('cta-pair', { headline: 'For your next shoot, save this', button1: 'Save this', button2: 'Tell me', line2: 'Which one will you try first? Tell me.' })] });
 
 /** A photo-like generated picture (gradient and small marks, no stock) as file bytes. */
 async function picture(page: Page, w: number, h: number) {
@@ -295,15 +300,15 @@ test('AM3 the picker reaches the layouts that leave out required words, never th
   expect(r.back).toEqual({ layout: 'cta-pair', fields: { headline: 'Save this for your next shoot', button1: 'Save this', button2: 'Tell me which one', line2: "Tell me which one you'll try first." }, left: null });
 });
 
-test('AM4 in the app at 390 px: the closing\'s Big statement asks first, "Keep my words" changes nothing, "Use it" leaves the buttons out and the closing layout brings them back; "Add a picture" never takes a layout that leaves words out; zero model calls', async ({ page }) => {
+/** Round AV: the app with the fake writer answering `writer`, two pictures, the 5-habits text and the Warm editorial collage style; the deck drawn. */
+async function makeDeck(page: Page, writer: string, f: { calls: number; describes: number }) {
   await page.setViewportSize({ width: 390, height: 844 });
-  const f = { calls: 0, describes: 0 };
   await page.route('**/__carousel/status', (x) => x.fulfill({ json: { available: true } }));
   await page.route('**/api/carousel/status', (x) => x.fulfill({ json: { available: false, reason: 'no key' } }));
   await page.route('**/__reference/status', (x) => x.fulfill({ json: { available: false, reason: 'not used in this test' } }));
   await page.route('**/api/reference/status', (x) => x.fulfill({ json: { available: false, reason: 'not used in this test' } }));
   await page.route('**/__picture/describe', (x) => { f.describes++; return x.fulfill({ json: { captions: [], calls: 1 } }); });
-  const write = (x: any) => { f.calls++; return x.fulfill({ json: { text: WRITER, ms: 5, usage: { input: 10, output: 5 } } }); };
+  const write = (x: any) => { f.calls++; return x.fulfill({ json: { text: writer, ms: 5, usage: { input: 10, output: 5 } } }); };
   await page.route('**/__carousel/write', write);
   await page.route('**/api/carousel/write', write);
   await page.goto('/images/carousel');
@@ -314,6 +319,30 @@ test('AM4 in the app at 390 px: the closing\'s Big statement asks first, "Keep m
   await page.getByRole('list', { name: 'Styles' }).getByRole('button', { name: /Warm editorial collage/ }).first().click();
   await page.getByRole('button', { name: 'Make carousel', exact: true }).click();
   await deckDrawn(page, 4);
+}
+
+test('AM4a in the app: a closing whose buttons only repeat the start of its headline and its line ("Save this", "Tell me") is one statement card; every word is still on it; zero model calls beyond the deck', async ({ page }) => {
+  const f = { calls: 0, describes: 0 };
+  await makeDeck(page, WRITER, f);
+  const l0 = await page.evaluate(() => (JSON.parse(localStorage.getItem('creator.carousel.project.v1') ?? '{}') as any).project?.doc?.designed?.library);
+  const last = l0.plan.specs[3];
+  expect(last.layout).toBe('statement-card');
+  expect(last.fields.headline).toBe('Save this for your next shoot');
+  // the line under it is kept as the caption (the deck's closing rule may lengthen the writer's line to the text's own phrase: it starts with "Tell me which one")
+  expect(String(last.fields.caption)).toMatch(/^Tell me which one/);
+  expect(last.fields.button1 ?? last.fields.button2 ?? last.fields.button, 'no button left').toBeUndefined();
+  // every word of the closing is still on the slide: the buttons' words are in the headline and the line
+  const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').split(/\s+/).filter(Boolean);
+  const have = new Set(words(`${last.fields.headline} ${last.fields.caption}`));
+  expect(words("Save this for your next shoot Save this Tell me Tell me which one you'll try first").filter((w) => !have.has(w))).toEqual([]);
+  expect(f.calls, 'one fake writer call for the deck').toBe(1);
+  expect(f.describes).toBe(0);
+});
+
+test('AM4 in the app at 390 px: the closing\'s Big statement asks first, "Keep my words" changes nothing, "Use it" leaves the buttons out and the closing layout brings them back; "Add a picture" never takes a layout that leaves words out; zero model calls', async ({ page }) => {
+  const f = { calls: 0, describes: 0 };
+  // Round AV: a closing whose buttons repeat nothing stays two buttons (AM4a has the one whose buttons repeat)
+  await makeDeck(page, WRITER_KEEP, f);
   const lib = () => page.evaluate(() => (JSON.parse(localStorage.getItem('creator.carousel.project.v1') ?? '{}') as any).project?.doc?.designed?.library);
   const l0 = await lib();
   expect(l0.plan.specs[3].layout).toBe('cta-pair');
@@ -336,10 +365,11 @@ test('AM4 in the app at 390 px: the closing\'s Big statement asks first, "Keep m
   await ready();
   await expect(g.getByTestId('purpose-statement')).toHaveAttribute('data-fit', 'change');
   // (the deck's closing rule may have lengthened the second button to the text's own phrase: the words are read from the slide)
-  await expect(g.getByTestId('purpose-statement').locator('.cr-lp-badge')).toHaveText([`Leaves out: "${own.button2}", "${own.line2}"`]);
+  // (Round AV: here the first button no longer repeats the start of the headline, so it is a left-out text of its own too)
+  await expect(g.getByTestId('purpose-statement').locator('.cr-lp-badge')).toHaveText([`Leaves out: "${own.button1}", "${own.button2}", "${own.line2}"`]);
   await g.getByTestId('gal-statement').click();
   const ask = page.getByTestId('fit-confirm-3');
-  await expect(ask).toContainText(`This layout has no room for "${own.button2}" or "${own.line2}"`);
+  await expect(ask).toContainText(`This layout has no room for "${own.button1}" or "${own.button2}" or "${own.line2}"`);
   await page.getByTestId('fit-keep').click();
   await expect(ask).toHaveCount(0);
   await page.waitForTimeout(500);
