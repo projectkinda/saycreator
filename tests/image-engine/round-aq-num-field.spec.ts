@@ -84,9 +84,13 @@ test('AQ7 the drawn slide: headline-body-image with its number in the field show
     const p = { id: 'fake', write: async () => ({ text: JSON.stringify(plan), ms: 5 }) };
     const out = await DL.designLibraryDeck({ text: TEXT, slides: 5, tone: 'clear', format: 'carousel', keepEverySentence: true }, { pack: PR.presetPackFor('editorial-collage', false, null), hasPhoto: false, site: '' }, '', p, new AbortController().signal);
     const specs = out.designed.library.plan.specs;
-    return { texts: specs.map((_: any, i: number) => SC.visibleTextOf(out.designed.slides[String(i)]?.built?.layers ?? [])), fields: specs[1].fields };
+    return { texts: specs.map((_: any, i: number) => SC.visibleTextOf(out.designed.slides[String(i)]?.built?.layers ?? [])), fields: specs[1].fields, layout: specs[1].layout };
   }, TEXT);
-  expect(r.fields.num).toBe('1');
+  // Round AX B: a deck with no photo moves the headline-body-image slide to a text layout, and its list number moves with the words, in front of the headline (it was kept in "num" because
+  // that move was refused before: it would have lost the number)
+  expect(r.layout).toBe('split-text');
+  expect(r.fields.num).toBeUndefined();
+  expect(r.fields.headline).toBe('1. Leave room around your subject.');
   expect(r.texts[1]).toMatch(/^1\.\s+leave room around your subject/i);
   expect(r.texts[1]).not.toMatch(/1\.\s+1\./);
   expect(r.texts[2]).toMatch(/^2\.\s+make eye contact/i);
