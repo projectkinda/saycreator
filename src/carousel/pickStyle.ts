@@ -3,6 +3,7 @@
 // lists are hand-written for the four styles that exist: it is a guess about taste, not something measured.
 import type { LoadedStyle } from '../image-engine/styles/load';
 import type { Tone } from './doc';
+import { articleFor } from './article';
 
 export interface StyleScore {
   name: string;
@@ -38,7 +39,7 @@ export function pickStyle(input: { text: string; tone: Tone | null; slideTypes: 
     let score = 0;
     if (input.tone && su.tones?.includes(input.tone)) {
       score += 3;
-      reasons.push(`it suits a ${input.tone} tone`);
+      reasons.push(`it suits ${articleFor(input.tone)} ${input.tone} tone`);
     }
     const hits = (su.keywords ?? []).filter((k) => w.has(k.toLowerCase()));
     if (hits.length) {
