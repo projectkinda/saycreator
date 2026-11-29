@@ -10,6 +10,8 @@ import { clip, drawOne, scriptSlideOf, slideProblems, stubPack, isObj, type Draw
 import { cleanPaste, validateScriptText } from './script';
 import { imageSlotsOf, isImageKey, type PicInfo } from './layouts/images';
 import { placeOne, unusedPictures, usedIds, withoutImages } from './imagePlace';
+import { CARD_REFUSAL, cardRefused, cardSidesOf, noteCardSides, variantOfSide } from './photoCard';
+import { parseRef } from './layouts/images';
 import type { CarouselScript } from '../image-engine/carousel/types';
 import type { WriteProvider } from './writer';
 
@@ -115,6 +117,8 @@ export interface GalleryEntry {
   badges?: string[];
   /** Round AM part 2: a layout that leaves out words the slide's own layout requires (nearOptions): only the person picks it, after the question. */
   near?: true;
+  /** Round AR: refused for this slide's picture (photo-card: the card would cover the photo's subject); listed on its own line under "Why not the others". */
+  alone?: true;
 }
 export interface GalleryModel {
   entries: GalleryEntry[];
@@ -151,6 +155,12 @@ export function galleryModel(lib: LibraryReport, look: Look, handle: string, i: 
     if (!o && !current) return { ...base, enabled: false, fit: 'off' as const, reason: why[id] ?? 'This slide\'s text does not fit this layout.' };
     // the same placement a click makes (choiceDraw): the project pictures no other slide uses, in the slide's look; when none fits, a picture another slide also shows
     const noPicture = !!o && !current && imageSlotsOf(id).length > 0 && !placeOne(id, cur.variant, free);
+    // Round AR: photo-card already measured on the picture a click would place, with these words, and refused (the card would cover the subject on both sides)
+    if (o && id === 'photo-card') {
+      const pic = current ? spec.fields.image : picturesFor(lib.plan!.specs, look.images ?? [], i, id, cur.variant, true).fields?.image;
+      const pid = parseRef(pic)?.id;
+      if (pid && cardRefused(pid, cardWords(o.fields))) return { ...base, enabled: false, fit: 'off' as const, reason: CARD_REFUSAL, alone: true };
+    }
     const pics = noPicture ? picturesFor(lib.plan!.specs, look.images ?? [], i, id, cur.variant, true) : null;
     const change: NonNullable<GalleryEntry['change']> = {};
     const number = o && !current ? addedNumber(src, o) : '';
@@ -253,6 +263,9 @@ export async function drawGalleryTile(lib: LibraryReport, look: Look, handle: st
   return r.ok ? r.d.built!.svg : null;
 }
 
+/** Round AR: the words a photo-card measurement is remembered under (the headline and the line on the card). */
+const cardWords = (f: Fields): string => `${String(f.headline ?? '').trim()}|${String(f.body ?? '').trim()}`;
+
 // ----- drawing one slide again -----
 export type SlideRedraw = { ok: true; slide: DesignedSlide; layout: string; spec: SlideSpec; library: LibraryReport; scriptSlide: Record<string, unknown> } | { ok: false; reasons: string[] };
 
@@ -339,6 +352,18 @@ async function choiceDraw(lib: LibraryReport, look: Look, handle: string, i: num
   const own = { ...(cur.pin?.layout || (ch.layout && ch.layout !== cur.layout) ? { layout: true as const } : {}), ...(cur.pin?.look || ch.variant !== undefined ? { look: true as const } : {}) };
   const d = await drawOne({ ...spec, ...(Object.keys(own).length ? { pin: own } : {}) }, variant, style, { handle, index: i, total: lib.plan.specs.length, cut, invert, density, ...(lib.grounds?.[i] != null ? { ground: lib.grounds[i]! } : {}) });
   if (!d.built) return { ok: false, reasons: d.problems };
+  // Round AR: photo-card puts its card on the side away from the photo's subject (saliency box and faces); with the subject under the card on both sides it is refused
+  if (layout === 'photo-card' && typeof fields.image === 'string') {
+    const sides = await cardSidesOf(d.built, fields.image);
+    const id = parseRef(fields.image)?.id;
+    if (id) noteCardSides(id, cardWords(fields), sides);
+    if (sides && !sides.best) return { ok: false, reasons: [CARD_REFUSAL] };
+    if (sides?.best && !sides.ok[variant === 1 ? 'top' : 'bottom']) {
+      const v2 = variantOfSide(sides.best);
+      const d2 = await drawOne({ ...spec, ...(Object.keys(own).length ? { pin: own } : {}) }, v2, style, { handle, index: i, total: lib.plan.specs.length, cut, invert, density, ...(lib.grounds?.[i] != null ? { ground: lib.grounds[i]! } : {}) });
+      if (d2.built) return { ok: true, cur, layout, fields, variant: v2, invert, spec, own, d: d2, style };
+    }
+  }
   return { ok: true, cur, layout, fields, variant, invert, spec, own, d, style };
 }
 

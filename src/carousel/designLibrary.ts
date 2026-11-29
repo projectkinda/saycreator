@@ -402,6 +402,7 @@ const GOOD_FOR: Record<LayoutId, string> = {
   'thumb-rows': '3 or 4 short rows, each with a small supplied picture',
   'list-under-band': 'a title and 2 to 5 short items under a supplied picture band (not offered to the writer: the picker and the picture pass use it)',
   'list-beside-picture': 'a title and 2 to 5 short items beside a supplied tall picture (not offered to the writer: the picker and the picture pass use it)',
+  'photo-card': 'a portrait or square photo edge to edge with the headline and a line on a card at the bottom or the top (not offered to the writer: the picker and the variety rule use it)',
   'cover-art': 'a hook with one big supplied picture (round or wide)',
   'photo-cover': 'a hook, an intro line and one wide supplied photo',
   'portrait-closing': 'a closing with a supplied portrait of a person: a band title, a heading, paragraphs and a link',
@@ -429,7 +430,7 @@ const FIELD_NOTE: Record<string, string> = {
   callouts: 'exactly 3',
 };
 /** Layouts only the code uses (the picture pass and the picker): the writer's menu and notes never list them, so the writer prompt is unchanged. */
-export const WRITER_HIDDEN: readonly string[] = ['list-under-band', 'list-beside-picture'];
+export const WRITER_HIDDEN: readonly string[] = ['list-under-band', 'list-beside-picture', 'photo-card'];
 /** The six picture layouts of Round 9, as the writer is told about them (count and shape only). */
 const NEW_PICTURE_NOTES: [string, string][] = [
   ['photo-full-caption', '1 picture of any shape, 65% of the slide with a caption panel'],

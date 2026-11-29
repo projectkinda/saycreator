@@ -69,7 +69,7 @@ export function toCanon(layout: string, f: Fields): Canon {
     case 'thumb-rows': case 'list-under-band': case 'list-beside-picture': return { ...c, head: txt(f, 'title'), items: lst(f, 'items') };
     case 'cover-art': return { ...c, head: txt(f, 'headline'), sub: txt(f, 'subtitle') };
     case 'photo-full-caption': case 'title-over-photo': return { ...c, head: txt(f, 'headline'), sub: txt(f, 'line') };
-    case 'split-half': case 'phone-frame': return { ...c, head: txt(f, 'headline'), body: txt(f, 'body') };
+    case 'split-half': case 'phone-frame': case 'photo-card': return { ...c, head: txt(f, 'headline'), body: txt(f, 'body') };
     case 'twin-photos': return { ...c, head: txt(f, 'headline'), own: { layout, fields: f } };
     case 'photo-grid': return { ...c, head: txt(f, 'headline'), sub: txt(f, 'line') };
     case 'photo-cover': return { ...c, head: txt(f, 'headline'), body: txt(f, 'intro') };
@@ -123,6 +123,8 @@ export function fromCanon(layout: string, c: Canon, hasPhoto: boolean, images?: 
     case 'cover-art': put(o, 'headline', head); put(o, 'subtitle', c.sub); break;
     case 'photo-full-caption': case 'title-over-photo': if (head.length > 48) return null; put(o, 'headline', head); put(o, 'line', c.sub || (words(c.body) <= 8 ? c.body : '')); break;
     case 'split-half': if (!(c.body || c.sub)) return null; put(o, 'headline', head); put(o, 'body', c.body || c.sub); break;
+    // Round AR: the same words as split-half and headline-body-image (a headline and one line of text), on a card over the photo
+    case 'photo-card': if (!(c.body || c.sub)) return null; put(o, 'headline', head); put(o, 'body', c.body || c.sub); break;
     case 'phone-frame': put(o, 'headline', head); put(o, 'body', c.body || c.sub); break;
     case 'photo-grid': if (c.body || c.kicker) return null; put(o, 'headline', head); put(o, 'line', c.sub); break;
     case 'twin-photos': return c.own?.layout === layout ? { ...c.own.fields } : null;

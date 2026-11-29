@@ -9,7 +9,7 @@ export type LayoutId =
   | 'cover-centred' | 'cover-index' | 'cover-block' | 'cover-sticker' | 'cover-word' | 'cover-ruled'
   | 'photo-full-caption' | 'split-half' | 'title-over-photo' | 'twin-photos' | 'photo-grid' | 'phone-frame'
   | 'headline-body-image' | 'image-row' | 'thumb-rows' | 'cover-art' | 'photo-cover' | 'portrait-closing' | 'art-side-text' | 'do-dont'
-  | 'list-under-band' | 'list-beside-picture'
+  | 'list-under-band' | 'list-beside-picture' | 'photo-card'
   | 'photo-full' | 'photo-pair' | 'photo-quad';
 
 export type ContentShape =
@@ -198,6 +198,8 @@ export interface Plan {
   /** A card sized to its headline: the headline height the plan assumed. When the REAL laid-out height differs (a marker bar's padding, a word too wide), the slide is planned again with the real one (Cx.titleH) so the card hugs the text. */
   hug?: number;
   photo?: { x: number; y: number; w: number; h: number };
+  /** Round AR (photo-card): the card the words sit on, and where it is at the bottom and at the top (the other look), so the subject check can measure both sides. */
+  card?: { x: number; y: number; w: number; h: number; bottomY: number; topY: number };
   /** Height the content needs (for sizing the plane). */
   span: number;
   /** A giant numeral drawn this many px further left (it bleeds off the left edge); the checks still see it inside the margin. */

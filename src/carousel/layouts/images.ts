@@ -14,7 +14,7 @@ import { FILL_BUDGET } from './fillSlide';
 export const IMAGE_KEYS = ['image', 'image2', 'image3', 'image4'] as const;
 export const isImageKey = (k: string) => (IMAGE_KEYS as readonly string[]).includes(k);
 /** The layouts that draw a picture when the slide has one (the writer is offered them only for a deck with a picture). */
-export const IMAGE_LAYOUT_IDS = ['headline-body-image', 'image-row', 'thumb-rows', 'cover-art', 'photo-cover', 'portrait-closing', 'art-side-text', 'do-dont', 'photo-full-caption', 'split-half', 'title-over-photo', 'twin-photos', 'photo-grid', 'phone-frame', 'list-under-band', 'list-beside-picture'] as const;
+export const IMAGE_LAYOUT_IDS = ['headline-body-image', 'image-row', 'thumb-rows', 'cover-art', 'photo-cover', 'portrait-closing', 'art-side-text', 'do-dont', 'photo-full-caption', 'split-half', 'title-over-photo', 'twin-photos', 'photo-grid', 'phone-frame', 'list-under-band', 'list-beside-picture', 'photo-card'] as const;
 const DATA_IMAGE = /^data:image\/(?:png|jpe?g|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+(?:#[\w.=&-]*)?$/;
 const PICTURE_REF = /^picture:[A-Za-z0-9_-]{1,40}(?:#[\w.=&-]*)?$/;
 /**
@@ -1003,6 +1003,58 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
     },
   },
 ];
+// ----- Round AR: photo-card, a full-bleed photo with the words on a card (code-chosen: never in the writer's menu, last in the layout list) -----
+/** The tallest the card may be. */
+export const CARD_MAX = 560;
+/** The card's distance from the picture zone's edge (top or bottom), its side margins and its inner padding. */
+const CARD_EDGE = 24;
+const CARD_SIDE = 48;
+const CARD_INNER = 40;
+export const PHOTO_CARD_LAYOUTS: LayoutDef[] = [
+  {
+    id: 'photo-card', label: 'Photo with a text card', shapes: ['photo', 'explainer'], variants: ['card at the bottom', 'card at the top'],
+    fields: [{ name: 'headline', required: true, max: 60 }, { name: 'body', required: true, max: 140 }, IMG('image', 'one portrait or square photo, edge to edge (never a screenshot)')],
+    samples: {
+      normal: { headline: 'Leave room around your subject', body: 'A small figure on a long path feels bigger than a close-up.' },
+      long: { headline: 'Leave room around your subject when you frame it', body: 'A small figure on a long path feels bigger than a close-up. Space makes people look for the story.' },
+      short: { headline: 'Make eye contact', body: 'A face looking at the viewer stops a thumb.' },
+    },
+    plan(f, v, st, cx) {
+      const img = imageOf(f.image);
+      const head = str(f, 'headline');
+      const body = str(f, 'body');
+      // no picture: the text-only form is a headline over a card with the body (the same words)
+      if (!img) return layoutDef('headline-card')!.plan({ headline: head, card: body }, v, st, cx);
+      const ZONE_TOP = zoneTopOf(st);
+      const top = v === 1;
+      const x = CARD_SIDE + CARD_INNER;
+      const w = SLIDE_W - 2 * CARD_SIDE - 2 * CARD_INNER;
+      let card = { x: CARD_SIDE, y: 0, w: SLIDE_W - 2 * CARD_SIDE, h: 0, bottomY: 0, topY: 0 };
+      let inner = { y0: 0, y1: 0 };
+      const d = place(st, cx, 'top', (d) => {
+        // the photo covers the whole slide, edge to edge (the page chrome sits over it), as on title-over-photo; the plan keeps the picture zone
+        const bleed = !!parseRef(img)?.photo;
+        d.image(img, 0, ZONE_TOP, SLIDE_W, ZONE_BOTTOM - ZONE_TOP, { rx: 0, ...(bleed ? { bleed: { x: 0, y: 0, w: SLIDE_W, h: SLIDE_H } } : {}) });
+        const texts = (t: Draw) => {
+          t.text('title', head, { x, w, size: 76, max: 84, weight: 800, font: 'h', lines: 3, min: 48, gap: body ? 20 : 0 });
+          if (body) t.text('body', body, { x, w, size: 44, max: 48, lines: 5, min: 44, lh: 1.3 });
+        };
+        const h = Math.min(CARD_MAX, heightOf(d, texts) + 2 * CARD_INNER);
+        const bottomY = ZONE_BOTTOM - CARD_EDGE - h;
+        const topY = ZONE_TOP + CARD_EDGE;
+        const y = top ? topY : bottomY;
+        card = { x: CARD_SIDE, y, w: SLIDE_W - 2 * CARD_SIDE, h, bottomY, topY };
+        inner = { y0: y + CARD_INNER, y1: y + h - CARD_INNER };
+        // the card in the card colour: the words sit on it, never on the photo
+        d.rect(CARD_SIDE, y, SLIDE_W - 2 * CARD_SIDE, h, '$surface', { rx: rad(st) });
+        d.y = inner.y0;
+        texts(d);
+      });
+      const slide = withAccent({ type: 'content', headline: head, body }, head, f, st);
+      return { ...mk(d, { noBalance: true, type: 'content', fitAs: 'headline-body-image', slide, stack: { gap: 20, y0: inner.y0, y1: inner.y1 } }), card };
+    },
+  },
+];
 // The picture slots of each layout (from the geometry the plans use): how many, the shape of each (width / height) and which picture orientations crop well in it. A layout is drawn in its
 // picture form only when at least `min` pictures fit; otherwise the slide uses the layout's text-only form (never an empty box).
 const LAND: Orientation[] = ['landscape', 'square'];
@@ -1027,9 +1079,11 @@ const SLOTS: Record<string, { min: number; slots: (v: 0 | 1) => ImageSlotDef[] }
   // a list under a picture band (any shape) and a list beside a tall or portrait picture (Round 17)
   'list-under-band': { min: 1, slots: () => [slot('image', 1080 / 540, ANY)] },
   'list-beside-picture': { min: 1, slots: () => [slot('image', 0.46, ['portrait'], 'portrait')] },
+  // Round AR: the photo is the whole slide (4:5); a portrait or square photo crops within the budget, a landscape one would lose too much
+  'photo-card': { min: 1, slots: () => [slot('image', 1080 / 1350, PORT, 'portrait')] },
   'do-dont': { min: 2, slots: (v) => [slot('image', v === 0 ? 475 / 400 : 340 / 250, ANY), slot('image2', v === 0 ? 475 / 400 : 340 / 250, ANY)] },
 };
-IMAGE_LAYOUTS.forEach((l) => { const s = SLOTS[l.id]; l.imageSlots = s.slots; l.minImages = s.min; });
+[...IMAGE_LAYOUTS, ...PHOTO_CARD_LAYOUTS].forEach((l) => { const s = SLOTS[l.id]; l.imageSlots = s.slots; l.minImages = s.min; });
 /** The picture slots of a layout in a variant (empty for a layout with none). */
 export const imageSlotsOf = (layout: string, variant: 0 | 1 = 0): ImageSlotDef[] => SLOTS[layout]?.slots(variant) ?? [];
 /** How many pictures a layout needs for its picture form (0 for a layout with no picture slots). */
@@ -1053,7 +1107,7 @@ export const pictureCapRule = { on: true };
  */
 export const pictureLayoutCap = (pics: { content?: string }[] | undefined): number => (pictureCapRule.on && (pics ?? []).filter((p) => !isScreenshot(p)).length >= 4 ? 3 : 2);
 /** The layouts that set text OVER the picture (with a scrim): a screenshot is never placed in them, its own text would show through behind the headline. */
-export const TEXT_OVER_PICTURE: readonly string[] = ['title-over-photo'];
+export const TEXT_OVER_PICTURE: readonly string[] = ['title-over-photo', 'photo-card'];
 export const picOrientation = (p: PicInfo): Orientation => orientationOf(p.width, p.height);
 export const picAspect = (p: PicInfo): number => p.width / p.height;
 /** How many of the pictures fit a layout's slots (their orientation is one the slot accepts). */

@@ -13,7 +13,7 @@ export const PURPOSES: Purpose[] = [
   { id: 'paragraph', name: 'Headline and paragraph', layouts: ['split-text', 'prose', 'headline-card'] },
   { id: 'photo-side', name: 'Photo on the side', layouts: ['split-half', 'art-side-text'] },
   { id: 'photo-stack', name: 'Photo above or below', layouts: ['headline-body-image', 'photo-cover', 'image-row'] },
-  { id: 'photo-full', name: 'Full photo', layouts: ['title-over-photo', 'photo-full-caption', 'photo-led', 'photo-grid', 'twin-photos'] },
+  { id: 'photo-full', name: 'Full photo', layouts: ['title-over-photo', 'photo-full-caption', 'photo-led', 'photo-grid', 'twin-photos', 'photo-card'] },
   { id: 'cover', name: 'Cover', layouts: ['cover-art', 'cover-centred', 'cover-index', 'cover-block', 'cover-sticker', 'cover-word', 'cover-ruled'] },
   { id: 'step', name: 'Numbered step', layouts: ['listicle-numeral', 'step-numeral'] },
   { id: 'list', name: 'List', layouts: ['checklist', 'numbered-list', 'numbered-stagger', 'bullet-list', 'pill-stagger', 'stepper', 'thumb-rows', 'list-under-band', 'list-beside-picture'] },
@@ -36,7 +36,7 @@ const DETAIL: Record<string, string> = {
   'split-text': 'side by side', prose: 'longer text', 'headline-card': 'text on a card',
   'split-half': 'half and half', 'art-side-text': 'picture beside the text',
   'headline-body-image': 'picture with the text', 'photo-cover': 'wide photo', 'image-row': 'row of pictures',
-  'title-over-photo': 'headline on the photo', 'photo-full-caption': 'caption panel', 'photo-led': 'photo first', 'photo-grid': 'grid of photos', 'twin-photos': 'two photos',
+  'title-over-photo': 'headline on the photo', 'photo-full-caption': 'caption panel', 'photo-led': 'photo first', 'photo-grid': 'grid of photos', 'twin-photos': 'two photos', 'photo-card': 'text on a card',
   'cover-art': 'with a picture', 'cover-centred': 'centred', 'cover-index': 'big page number', 'cover-block': 'headline in a block', 'cover-sticker': 'on a sticker', 'cover-word': 'one big word', 'cover-ruled': 'between lines',
   'listicle-numeral': 'big number', 'step-numeral': 'step number',
   checklist: 'ticks', 'numbered-list': 'numbered', 'numbered-stagger': 'staggered', 'bullet-list': 'bullets', 'pill-stagger': 'pills', stepper: 'steps in a row', 'thumb-rows': 'with small pictures', 'list-under-band': 'under a picture', 'list-beside-picture': 'beside a picture',
@@ -61,6 +61,7 @@ const LOOKS: Record<string, [string, string]> = {
   'numbered-stagger': ['Numbers in the text', 'Big numbers'],
   'stat-grid': ['Main number on the left', 'Main number on top'],
   'twin-photos': ['Captions under', 'Captions under, taller photos'],
+  'photo-card': ['Card at the bottom', 'Card at the top'],
 };
 
 export const purposeOf = (layout: string): Purpose | undefined => PURPOSES.find((p) => (p.layouts as string[]).includes(layout));
@@ -84,7 +85,7 @@ export const looksOf = (layout: string): [string, string] => {
 };
 
 /** The part of a gallery entry the grid needs. */
-export interface PurposeEntry { layout: string; enabled: boolean; current: boolean; reason?: string; fit?: 'clean' | 'change' | 'off'; change?: { drops?: string[] } }
+export interface PurposeEntry { layout: string; enabled: boolean; current: boolean; reason?: string; fit?: 'clean' | 'change' | 'off'; change?: { drops?: string[] }; /** Round AR: refused for this slide's picture: listed on its own line under "Why not the others" even when its purpose has a tile. */ alone?: boolean }
 export interface PurposeTile {
   purpose: Purpose;
   /** The layout shown on the purpose's tile: the slide's own layout for its purpose, else the first that fits as it is, else the first that fits with a change. */
@@ -133,5 +134,10 @@ export function purposeGrid(entries: PurposeEntry[], failed: ReadonlySet<string>
   }
   const rank = (t: PurposeTile) => (t.current ? 0 : t.fit === 'clean' ? 1 : 2);
   tiles.sort((a, b) => rank(a) - rank(b));
+  // Round AR: a layout refused for this slide's picture (photo-card: the card would cover the photo's subject) is named on its own line, by its plain name, with its reason
+  for (const e of entries) {
+    const p = e.alone && !e.enabled && e.reason ? PURPOSES.find((q) => (q.layouts as string[]).includes(e.layout)) : undefined;
+    if (p && tiles.some((t) => t.purpose.id === p.id)) off.push({ purpose: { ...p, name: purposeLabel(e.layout) }, reason: e.reason! });
+  }
   return { tiles, off };
 }
