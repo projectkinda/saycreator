@@ -5,7 +5,7 @@ import { measureWidth } from '../../image-engine/draw/text';
 import { star } from './devices';
 import { CARD_PAD, measure, nearestWeight, S, arrow, type Draw } from './draw';
 import { arr, kickerOf, layoutDef, mk, place, str, withAccent } from './library';
-import { drawLong, isLongProse, planLong, pullSize } from './proseLead';
+import { drawLong, fieldBottomOf, HEAD_SIZES, isLongProse, planLong, pullSize } from './proseLead';
 import { closingPlan } from './closingLooks';
 import type { Cx, LayoutDef, LayoutStyle } from './types';
 
@@ -20,11 +20,12 @@ const widest = (st: LayoutStyle, text: string, size: number) => Math.max(...text
 /** Round W: a long prose slide (proseLead.ts): heading (if any), lead, the style's rule, paragraphs, bullets, pull line; every size fixed by planLong (the type scale does not grow them). */
 function longProse(st: LayoutStyle, cx: Cx, head0: string, num: string, paras0: string[], pull: string, bullets: string[]) {
   const head = head0 ? (num ? `${num}. ${head0}` : head0) : '';
-  const ts = 88;
-  const extra = (z: number) => (head ? measure(head, st.fonts.headline, hw(st), ts, cx.field.w, 1.05).h + 52 : 0)
+  // Round AU: the heading's size is part of the plan (88, stepped down to 72 only when the text does not fit at the smallest body size)
+  const extra = (z: number, hs: number) => (head ? measure(head, st.fonts.headline, hw(st), hs, cx.field.w, 1.05).h + 52 : 0)
     + bullets.reduce((a, b) => a + Math.max(measure(b, st.fonts.body, bw(st), z, cx.field.w - 56, 1.25).h, 60) + 20, 0)
     + (pull ? measure(pull, st.fonts.headline, hw(st), pullSize(st, z), cx.field.w, 1.2).h + Math.round(0.8 * z) : 0);
-  const p = planLong(st, cx, head, paras0, extra);
+  const p = planLong(st, cx, head, paras0, extra, (head ? 1 : 0) + bullets.length + (pull ? 1 : 0));
+  const ts = p.head ?? HEAD_SIZES[0];
   const d = place(st, cx, 'center', (d) => {
     if (head) d.text('title', head, { size: ts, max: ts, weight: 800, font: 'h', lines: 3, min: 72, gap: 52 });
     drawLong(d, p, bullets.length > 0 || !!pull, !head);
@@ -42,8 +43,12 @@ function longProse(st: LayoutStyle, cx: Cx, head0: string, num: string, paras0: 
   const plan = items.length <= 1
     ? mk(d, { type: 'content', fitAs: 'prose', slide: { type: 'content', ...(title ? { headline: title } : {}), body: items[0] ?? '' } })
     : mk(d, { type: 'checklist', fitAs: 'prose', slide: { type: 'checklist', ...(title ? { headline: title } : {}), items } });
-  return { ...plan, longProse: { kind: p.kind, body: p.body, ...(p.leadSize ? { lead: p.leadSize, ratio: p.ratio } : {}), bodyW: p.bodyW, paras: p.paras.length } };
+  // Round AU: text that runs past the free field even at the smallest sizes is refused (the deck's retry and fallbacks take over), never drawn over the field
+  const refuse = !p.fits || d.maxY > fieldBottomOf(cx) + 2 ? TOO_LONG : undefined;
+  return { ...plan, ...(refuse ? { refuse } : {}), longProse: { kind: p.kind, body: p.body, ...(p.leadSize ? { lead: p.leadSize, ratio: p.ratio } : {}), bodyW: p.bodyW, paras: p.paras.length, ...(p.head !== undefined && p.head < HEAD_SIZES[0] ? { head: p.head } : {}), ...(p.wide ? { wide: true } : {}) } };
 }
+/** Round AU: the plain-words reason a prose slide is refused. */
+const TOO_LONG = 'The text is too long for one prose slide: even at the smallest sizes it runs past the bottom of the text area.';
 
 const rowsSlide = (d: Draw, headline: string): Record<string, unknown> => ({ type: 'checklist', ...(headline ? { headline } : {}), items: [...d.slots].filter((s) => s.role === 'body').sort((a, b) => a.y - b.y || a.x - b.x).map((s) => s.text) });
 
@@ -100,9 +105,11 @@ export const MORE_LAYOUTS: LayoutDef[] = [
         if (pull) d.text('body', pull, { size: bs + 4, max: 120, weight: 800, font: 'h', lines: 3, min: lo, lh: 1.2 });
       });
       const items = rows >= 1 ? [...paras, ...bullets, ...(pull ? [pull] : [])] : [];
+      // Round AU: the shorter prose is refused too when even its smallest sizes run past the free field (never drawn over it)
+      const refuse = d.maxY > fieldBottomOf(cx) + 2 ? { refuse: TOO_LONG } : {};
       // one text block alone is a plain content slide; several blocks are rows (like a checklist's)
-      if (rows <= 1) return mk(d, { type: 'content', fitAs: 'prose', slide: { type: 'content', ...(head ? { headline: num ? `${num}. ${head}` : head } : {}), body: paras[0] ?? '' } });
-      return mk(d, { type: 'checklist', fitAs: 'prose', slide: { type: 'checklist', ...(head ? { headline: num ? `${num}. ${head}` : head } : {}), items } });
+      if (rows <= 1) return mk(d, { type: 'content', fitAs: 'prose', ...refuse, slide: { type: 'content', ...(head ? { headline: num ? `${num}. ${head}` : head } : {}), body: paras[0] ?? '' } });
+      return mk(d, { type: 'checklist', fitAs: 'prose', ...refuse, slide: { type: 'checklist', ...(head ? { headline: num ? `${num}. ${head}` : head } : {}), items } });
     },
   },
   // statement-stacked ---------------------------------------------------------------------------------------------------------------

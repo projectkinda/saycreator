@@ -171,7 +171,9 @@ export interface Plan {
   /** The pictures of this slide (an optional image field): drawn behind the text, at their slots. */
   images?: PlanImage[];
   /** Round W: a long prose slide's hierarchy (proseLead.ts): which form, the body and lead sizes, the body width, the number of paragraphs. */
-  longProse?: { kind: 'lead' | 'paragraphs'; body: number; lead?: number; ratio?: number; bodyW: number; paras: number };
+  longProse?: { kind: 'lead' | 'paragraphs'; body: number; lead?: number; ratio?: number; bodyW: number; paras: number; /** Round AU: the heading's size when it stepped down from 88 to fit. */ head?: number; /** Round AU: the 40-letters-per-line cap was lifted to fit. */ wide?: boolean };
+  /** Round AU: the layout refuses this text (a plain sentence why): the slide is not accepted (ok: false), so the deck's retry and fallbacks take over. */
+  refuse?: string;
   /** Round Y: the closing look this plan draws (closingLooks.ts). */
   closingLook?: import('./closingLooks').ClosingLook;
   /** The headline is drawn with every mark as written (the marker style's trim of a trailing full stop is not applied). */

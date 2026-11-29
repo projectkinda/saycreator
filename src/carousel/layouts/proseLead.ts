@@ -72,7 +72,19 @@ export interface LongProse {
   leadSize?: number;
   ratio?: number;
   bodyW: number;
+  /** Round AU: the heading's size (px) when the slide has one: 88, or stepped down to 72 when the text did not fit at the smallest body size. */
+  head?: number;
+  /** Round AU: false when even the smallest sizes run past the bottom of the free field: the layout refuses the slide instead of drawing it over the field. */
+  fits: boolean;
+  /** Round AU: the 40-letters-per-line cap was lifted (the body as wide as the field) so the text fits. */
+  wide?: boolean;
 }
+/** Round AU: the heading's sizes, largest first: 88, then down to the code's heading floor (72) in 4 px steps, tried only when the body is at its smallest size. */
+export const HEAD_SIZES = [88, 84, 80, 76, 72];
+/** Round AU: the bottom of the free field the text must end above (geometry's fieldBottom: 20 px under the field on the plain and side cuts, the field's own bottom above a plane). */
+export const fieldBottomOf = (cx: Cx): number => (cx.cut === 'plain' || cx.cut === 'edge-v' ? cx.field.y1 + 20 : cx.field.y1);
+/** Round AU: what a drawn text box adds to its measured height (its box is a little taller than its lines), per text block. */
+const BOX_SLACK = 3;
 /** Is this prose slide a long block (the threshold is on the text only)? */
 export const isLongProse = (paras: string[], pull: string): boolean => proseLeadRule.on && words([...paras, pull].join(' ')) >= LONG_WORDS;
 /** Round W: the long-prose hierarchy is on. A switch the before/after comparison turns off; the app never does. */
@@ -89,9 +101,12 @@ function measureOf(st: LayoutStyle, text: string, z: number, full: number): { w:
 
 /**
  * The plan of a long prose slide: the lead (when the rule allows one), the paragraphs, the body size and the lead size, chosen by measurement in the free field. `extra` is the height the
- * slide's other parts take (heading, bullets, pull line).
+ * slide's other parts take (heading at `headSize`, bullets, pull line); `blocks` is how many text blocks they are (for the box slack).
+ * Round AU: the preferred size is still picked within 90% of the field. When nothing fits that at the smallest body size (44 px), the real stack is tested against the bottom of the free
+ * field: first with the heading stepped down 88 -> 72 in 4 px steps, then (only if that is not enough) with the 40-letters-per-line cap lifted (the body as wide as the field). When even that
+ * runs past the field, the plan says so (fits: false) instead of drawing it at 44 px anyway.
  */
-export function planLong(st: LayoutStyle, cx: Cx, head: string, paras0: string[], extra: (body: number) => number): LongProse {
+export function planLong(st: LayoutStyle, cx: Cx, head: string, paras0: string[], extra: (body: number, headSize: number) => number, blocks = 0): LongProse {
   const fh = cx.field.y1 - cx.field.y0;
   const full = cx.field.w;
   const first = sentences(paras0[0] ?? '');
@@ -114,19 +129,27 @@ export function planLong(st: LayoutStyle, cx: Cx, head: string, paras0: string[]
         const L = Math.min(150, Math.max(TITLE_FLOOR, Math.ceil(z * 1.4), Math.min(Math.floor(z * 1.7), Math.round(z * r))));
         if (L / z < LEAD_RATIOS[LEAD_RATIOS.length - 1]) continue;
         const lh = leadH(L);
-        if (lh <= LEAD_SHARE * fh && lh + ruleH(z) + bodyH(z, m.w) + extra(z) <= room && measure(lead, st.fonts.headline, hw(st), L, full, 1.12).n <= 5) return { kind: 'lead', lead, paras, body: z, leadSize: L, ratio: Math.round((L / z) * 100) / 100, bodyW: m.w };
+        if (lh <= LEAD_SHARE * fh && lh + ruleH(z) + bodyH(z, m.w) + extra(z, HEAD_SIZES[0]) <= room && measure(lead, st.fonts.headline, hw(st), L, full, 1.12).n <= 5) return { kind: 'lead', lead, paras, body: z, leadSize: L, ratio: Math.round((L / z) * 100) / 100, bodyW: m.w, fits: true };
       }
     }
   }
   // no lead (none allowed, or none fits): every sentence in short paragraphs, the first one heavier; the body at the biggest size within the measure that fits, 44 px at the least
   const flat = lead ? [first, ...paras0.slice(1).map(sentences)].filter((ss) => ss.length).flatMap(paragraphs) : paras;
   const flatH = (z: number, w: number) => flat.reduce((a, p) => a + measure(p, st.fonts.body, bw(st), z, w, 1.35).h, 0) + Math.round(0.7 * z) * Math.max(0, flat.length - 1);
+  const hs0 = HEAD_SIZES[0];
+  const withHead = (o: Omit<LongProse, 'kind' | 'paras' | 'head'>, hs: number): LongProse => ({ kind: 'paragraphs', paras: flat, ...(head ? { head: hs } : {}), ...o });
   for (const z of BODY_SIZES) {
     const m = measureOf(st, flat.join(' '), z, full);
     if (m.cpl < CPL_MIN && z > BODY_MIN) continue;
-    if (flatH(z, m.w) + extra(z) <= room || z === BODY_MIN) return { kind: 'paragraphs', paras: flat, body: z, bodyW: m.w };
+    if (flatH(z, m.w) + extra(z, hs0) <= room) return withHead({ body: z, bodyW: m.w, fits: true }, hs0);
+    if (z > BODY_MIN) continue;
+    // Round AU: the smallest body size and still over 90% of the field: the real stack against the bottom of the free field, the heading stepped down first, the line cap lifted only after
+    const bottom = fieldBottomOf(cx);
+    const ends = (w: number, hs: number) => cx.field.y0 + flatH(z, w) + extra(z, hs) + BOX_SLACK * (blocks + flat.length);
+    for (const w of [...new Set([m.w, full])]) for (const hs of head ? HEAD_SIZES : [hs0]) if (ends(w, hs) <= bottom) return withHead({ body: z, bodyW: w, fits: true, ...(w > m.w ? { wide: true } : {}) }, hs);
+    return withHead({ body: z, bodyW: m.w, fits: false }, hs0);
   }
-  return { kind: 'paragraphs', paras: flat, body: BODY_MIN, bodyW: full };
+  return withHead({ body: BODY_MIN, bodyW: full, fits: false }, hs0);
 }
 
 /**

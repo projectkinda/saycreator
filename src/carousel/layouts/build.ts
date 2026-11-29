@@ -327,6 +327,7 @@ export async function buildSlide(layoutId: string, variant: 0 | 1, fields0: Fiel
   const fills: SlideFill[] = [];
   const drawnPictures: { id: string; x: number; y: number; w: number; h: number }[] = [];
   const problems: string[] = [];
+  if (plan.refuse) problems.push(plan.refuse);
   if (!partitioned && cut !== 'plain' && plan.span > g.field.y1 - g.field.y0 + 6) problems.push(`the content is ${Math.round(plan.span)} px tall and the free field above the ${cut} plane is ${Math.round(g.field.y1 - g.field.y0)} px.`);
   // The existing fit, balance, collision and final checks, in the order the Designed mode runs them.
   const fitted = fitSlots(clampSlots(pack, key), key, slide, o.handle, plan.fitAs);
