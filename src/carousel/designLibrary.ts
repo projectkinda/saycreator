@@ -26,6 +26,7 @@ import { coverKeyOf, styleIdOf, flavourPass, type FlavourKept, type FlavourSwap 
 import { settleScrim } from './scrim';
 import { FACE_COVER, faceCoverOf, facesOf } from './faceFind';
 import { keepListNumbers } from './listNumbers';
+import { dedupeClosing } from './closingRepeat';
 import { parseRef } from './layouts/images';
 import { measurePhotoContrast, repairChromeText, repairSideLabel, type PhotoContrastRole } from './photoContrast';
 import { namePass } from './pictureNames';
@@ -1115,6 +1116,7 @@ export function trimNote(t: Trim): string {
   if (t.field === 'step swap') return `slide ${t.slide}: only one slide in the deck is a step, so the code drew it as split-text with the same words (step-numeral is for two or more steps of one sequence).`;
   if (t.field === 'closing cta') return t.from ? `slide ${t.slide}: the closing button "${t.from}" was not the call to action the text asks for, so the code used "${t.to}".` : `slide ${t.slide}: the closing had no call to action, so the code made it "${t.to}".`;
   if (t.field === 'button phrase') return `slide ${t.slide}: the button "${t.from}" was only the start of what your text asks ("${t.to}"), so the code used "${t.to}".`;
+  if (t.field === 'button repeat') return `slide ${t.slide}: the button${t.from.includes(' / ') ? 's' : ''} "${t.from.split(' / ').join('" and "')}" only repeated the start of the words above or below, so they are shown once (${t.to === 'statement-card' ? 'the closing has no button now' : 'one button is left'}); every word is still on the slide.`;
   if (t.field === 'list number twice') return `slide ${t.slide} showed its list number twice (in its number field and in front of the headline), so the code kept the one in front: "${t.to}".`;
   if (t.field === 'list number') return t.to ? (/^\d+$/.test(t.to) ? `slide ${t.slide} is item ${t.to} of the numbered list in your text, so the code shows its number ${t.to}.` : `slide ${t.slide} is an item of the numbered list in your text, so the code put its number in front: "${t.to}".`) : `slide ${t.slide} is item ${t.max} of the numbered list in your text, but its number would make the headline too long for this layout, so it is shown without it.`;
   if (t.field === 'emoji') return `slide ${t.slide}: the writer left out the ${t.from} of your text, so the code put it back after the same words: "${t.to}".`;
@@ -2024,6 +2026,15 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     if (sc.trims.length) {
       specs = sc.specs;
       tr.trims.push(...sc.trims);
+      ({ out: drawn, rot } = await drawAll());
+    }
+  }
+  // Round AT: a closing button that only repeats the start of the headline or of a line: the words show once, in the text (closingRepeat.ts); the person's own script is kept
+  if (!own) {
+    const cr = dedupeClosing(specs);
+    if (cr.changed) {
+      specs = cr.specs;
+      tr.trims.push({ slide: cr.changed.slide, field: 'button repeat', from: cr.changed.buttons.join(' / '), to: cr.changed.to, max: 0 });
       ({ out: drawn, rot } = await drawAll());
     }
   }
