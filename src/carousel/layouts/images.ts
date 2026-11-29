@@ -1097,6 +1097,8 @@ export const PHOTO_BLEED_LAYOUTS: LayoutDef[] = [
       if (!img) return layoutDef('prose')!.plan({ heading: str(f, 'headline'), ...(num ? { num } : {}), p1: body }, v, st, cx);
       const ref = parseRef(img);
       const photo = !!ref?.photo;
+      // a portrait photo takes the band at its tallest (the least cut)
+      const portrait = !!ref && !!ref.w && !!ref.h && ref.w < ref.h;
       const ZONE_TOP = zoneTopOf(st);
       const bottom = fieldBottomOf(cx);
       const textsAt = (ts: number) => (t: Draw) => {
@@ -1105,10 +1107,10 @@ export const PHOTO_BLEED_LAYOUTS: LayoutDef[] = [
       };
       let refuse: string | undefined;
       const d = place(st, cx, 'top', (d) => {
-        // the largest headline whose words fit under the band at its shortest; then the band as tall as the words leave (the other look: the shortest)
+        // the largest headline whose words fit under the band at its shortest; then the band as tall as the words leave (the other look, or a portrait: fixed)
         const fits = (ts: number, band: number) => band + BLEED_GAP + heightOf(d, textsAt(ts)) <= bottom;
-        const want = v === 1 ? BLEED_BAND_MIN : BLEED_BAND_MAX;
-        const low = BLEED_BAND_MIN;
+        const want = v === 1 && !portrait ? BLEED_BAND_MIN : BLEED_BAND_MAX;
+        const low = portrait ? BLEED_BAND_MAX : BLEED_BAND_MIN;
         const ts = BLEED_TITLE.find((z) => fits(z, low)) ?? BLEED_TITLE[BLEED_TITLE.length - 1];
         if (!fits(ts, low)) refuse = BLEED_TOO_LONG;
         const band = Math.max(low, Math.min(want, bottom - BLEED_GAP - heightOf(d, textsAt(ts))));

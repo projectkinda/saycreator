@@ -1,5 +1,5 @@
 // Round AW part 2: when a photo may run out to the top and side edges of the slide (photo-top-bleed). Measured on the slide as drawn: the photo must be the person's own (not a stand-in, not a
-// screenshot), cut by at most 40% to fill the band, with its important part (the saliency box, 90% of it) and every face inside what the band shows and away from the
+// screenshot), not a 2:3 or taller portrait, cut by at most 40% to fill the band, with its important part (the saliency box, 90% of it) and every face inside what the band shows and away from the
 // strip at the top where the page chrome sits. The chrome's contrast is settled by the caller (designLibrary.bleedRefusal: Round V's repair must reach 4.5:1). Each refusal is one plain sentence
 // the picker shows. No model call.
 import { facesOf } from './faceFind';
@@ -14,10 +14,13 @@ export const BLEED_STRIP = 150;
 export const BLEED_STRIP_SHARE = 0.1;
 /** The most a photo may lose (width or height) to fill the band. */
 export const BLEED_MAX_CUT = 0.4;
+/** A portrait narrower than this (width / height) is refused: 2:3 (0.667) and taller. 3:4 and 4:5 are tried (the cut decides). */
+export const BLEED_MIN_ASPECT = 0.7;
 
 export const BLEED_WHY = {
   standIn: 'Only your own photos run out to the slide\'s edges; this picture is a stand-in.',
   screenshot: 'A screenshot never runs out to the slide\'s edges under the page number.',
+  tall: 'This photo is too tall (2:3 or taller): the band at the top would cut away more than 40% of it.',
   cut: (pct: number) => `The band at the top would cut away ${pct}% of this photo (the most is 40%).`,
   subject: 'The band at the top would cut off the important part of this photo.',
   face: 'The band at the top would cut off a face in this photo.',
@@ -30,6 +33,8 @@ export function bleedPictureRefusal(src: string, p?: { width: number; height: nu
   const ref = parseRef(src);
   if (p?.content === 'screenshot') return BLEED_WHY.screenshot;
   if (!ref?.photo) return BLEED_WHY.standIn;
+  const w = p?.width ?? ref.w, h = p?.height ?? ref.h;
+  if (w && h && w / h < BLEED_MIN_ASPECT - 1e-9) return BLEED_WHY.tall;
   return null;
 }
 
