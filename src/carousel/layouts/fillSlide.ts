@@ -19,7 +19,9 @@ import type { PicRef } from './images';
 import { coverLoss, photoPixels, PHOTO_CROP_BUDGET } from './pictureFit';
 
 /** The layouts where a photo may fill its slot past the 25% budget (their picture is the slide, edge to edge). photo-full is not here: its photo already fills its cell within the budget. */
-export const FILL_LAYOUTS = ['title-over-photo', 'photo-full-caption', 'cover-art', 'photo-top-bleed'];
+export const FILL_LAYOUTS = ['title-over-photo', 'photo-full-caption', 'cover-art'];
+/** Round AW: photo-top-bleed's band (out to the top and side edges) follows the same rule as the full-bleed layouts (a fill up to 40% when the important part stays inside). */
+export const BLEED_FILL_LAYOUTS = ['photo-top-bleed'];
 /** Round AF: the layouts with a picture slot beside the words where a photo may fill its slot too (the same 40% budget), keeping the saliency box and every face inside. */
 export const SLOT_FILL_LAYOUTS = ['split-half', 'headline-body-image', 'art-side-text'];
 /** The most a cover crop may cut (width or height) to fill the slot. */
@@ -153,7 +155,7 @@ export interface FillChoice {
  */
 export async function fillChoice(layout: string, slot: Box, ref: PicRef | null, src: string, opts: { pinned?: boolean } = {}): Promise<FillChoice | null> {
   const inSlot = SLOT_FILL_LAYOUTS.includes(layout);
-  if ((!FILL_LAYOUTS.includes(layout) && !inSlot) || !ref || !ref.photo || ref.z > 1 || !ref.w || !ref.h) return null;
+  if ((!FILL_LAYOUTS.includes(layout) && !BLEED_FILL_LAYOUTS.includes(layout) && !inSlot) || !ref || !ref.photo || ref.z > 1 || !ref.w || !ref.h) return null;
   // Round AF: a picture the person pinned to a slot layout is drawn as before (whole)
   if (inSlot && opts.pinned) return null;
   // Round AG: cover-art shows a portrait photo in a picture half (images.sideSplit) and its other pictures in a block beside the words: the faces count there too, as on the slots

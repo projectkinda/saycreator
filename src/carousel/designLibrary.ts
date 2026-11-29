@@ -2328,7 +2328,8 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
   // the pictures of the project and what became of them in the FINAL deck
   const pictureUse: LibraryReport['pictureUse'] = look.images?.length ? pictureUseOf(specs, look.images) : undefined;
   // Round AW: the slide numbers of the final deck (photo slides added after the passes move the slides after them)
-  restoreRows = restoreRows.map((r) => { const k = specs.findIndex((s) => fieldTexts(s.fields).some((f) => f.text.includes(r.result === 'kept' ? r.shown : r.sentence))); return k >= 0 ? { ...r, slide: k + 1 } : r; });
+  // (Round AW part 2: a slide the restore moved and a later photo step moved again is named in the layout it ends up in: the note says where the whole sentence is shown)
+  restoreRows = restoreRows.map((r) => { const k = specs.findIndex((s) => fieldTexts(s.fields).some((f) => f.text.includes(r.result === 'kept' ? r.shown : r.sentence))); return k >= 0 ? { ...r, slide: k + 1, ...(r.result === 'moved' ? { to: specs[k].layout } : {}) } : r; });
   const report: LibraryReport = {
     route: 'library',
     ...(own ? {} : { slidesRequested: n, keepEverySentence: req.keepEverySentence !== false }),
