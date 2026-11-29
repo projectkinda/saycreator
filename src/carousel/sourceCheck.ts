@@ -5,11 +5,12 @@
 export const wordsOfText = (t: string): string[] => (t.toLowerCase().replace(/[‘’]/g, "'").match(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/gu) ?? []);
 
 /** The visible words of a composed slide's layers: every text except the page counter, the swipe cue, the handle and decoration. */
-export const visibleTextOf = (layers: unknown[]): string =>
+export const visibleTextOf = (layers: unknown[]): string => visibleTextsOf(layers).join(' ');
+/** Round AW: the same visible texts, one per text layer. */
+export const visibleTextsOf = (layers: unknown[]): string[] =>
   (layers as { kind?: string; visible?: boolean; id?: string; name?: string; role?: string; text?: string }[])
     .filter((l) => l.kind === 'text' && l.visible !== false && l.role !== 'decor' && !/recurring|^page|^swipe|^handle|^strip|^dots/.test(`${l.id ?? ''} ${l.name ?? ''}`) && (l.text ?? '').trim())
-    .map((l) => l.text)
-    .join(' ');
+    .map((l) => l.text ?? '');
 
 /** The sentences of a text: a list item is one, otherwise split after . ! ? or : (list numbers and bullets removed; empty pieces dropped). */
 export function sentencesOf(text: string): string[] {

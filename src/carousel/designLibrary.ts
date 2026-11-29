@@ -4,7 +4,8 @@
 // the failing slides only) and then falls back to a plain version of the SAME layout. The old standard template look is never the fallback.
 // The old route (the model draws SVG) is still in designed.ts, behind the flag `legacySvgRoute()` (off by default).
 import type { CarouselScript } from '../image-engine/carousel/types';
-import type { Layer } from '../image-engine/types';
+import type { Layer, TextLayer } from '../image-engine/types';
+import { layoutText } from '../image-engine/draw/text';
 import { signatureDevices, styleBriefOf, type PackGround, type StyleOverrides, type StylePack } from '../reference/pack';
 import { FONT_NAMES, type RLayer } from '../reference/recreate';
 import type { Designed, DesignedSlide, Look } from './designed';
@@ -20,7 +21,7 @@ import { WriterError, type GenerateResult, type WriteProvider } from './writer';
 import type { WriteRequest } from './writerPrompt';
 import { layoutOptions, layoutOptionsFor } from './layoutMap';
 import { retryKeepsWords } from './retryGuard';
-import { IMAGE_LAYOUT_IDS, hasEnoughPictures, imageSlotsOf, imagesNeeded, isImageKey, picOrientation, pictureLayoutCap } from './layouts/images';
+import { IMAGE_LAYOUT_IDS, hasEnoughPictures, imageSlotsOf, imagesNeeded, isImageKey, picOrientation, pictureLayoutCap, type PicInfo } from './layouts/images';
 import { pictureUseOf, pinnedPicture, placeImages, usedIds } from './imagePlace';
 import { coverKeyOf, styleIdOf, flavourPass, type FlavourKept, type FlavourSwap } from './flavour';
 import { settleScrim } from './scrim';
@@ -31,8 +32,9 @@ import { parseRef } from './layouts/images';
 import { measurePhotoContrast, repairChromeText, repairSideLabel, type PhotoContrastRole } from './photoContrast';
 import { namePass } from './pictureNames';
 import { heroPass, picturePass, screenshotPass, separatePictureRuns, type PictureSwap } from './picturePass';
-import { isTallShot, shapePass, tallShotTooSmall, type ShapeRow } from './photoShape';
-import { rescuePass, type RescueRow } from './pictureRescue';
+import { isTallShot, photoFitOf, shapePass, tallShotTooSmall, type ShapeRow } from './photoShape';
+import { goodHome, rescuePass, type RescueRow } from './pictureRescue';
+import { cutSentencesOf, fieldTexts, withField } from './sentenceRestore';
 import { photoVarietyRule, varietyPass, type VarietyRow } from './photoVariety';
 import { isPhotoOnly } from './layouts/photoOnly';
 import { addPhotoSlides, SLIDES_MAX, type PhotoSlideAdded } from './photoSlides';
@@ -1342,6 +1344,8 @@ export interface LibraryReport {
   ownMarks?: ('simple' | 'kept' | null)[];
   /** How many times the deck was drawn again from the plan. */
   redraws?: number;
+  /** Round AW: the sentences the writer cut short and what the code did with each (put back, put back on another layout, or kept shortened). */
+  sentenceRestore?: RestoreRow[];
   /** The closing as the writer gave it (layout, headline, button, sub line), before the code changed anything. */
   writerClosing?: { layout: string; headline?: string; button?: string; sub?: string };
   /** Optional texts the code trimmed at a word boundary instead of asking the writer again. */
@@ -1712,6 +1716,100 @@ export async function applyPhotoVariety(specs0: SlideSpec[], look: Look, style: 
   const moved = new Set(vp.swaps.map((w) => w.slide - 1));
   return { specs: specs0.map((s, k) => (moved.has(k) ? vp.specs[k] : s)), swaps: vp.swaps, rows: vp.rows };
 }
+/** Round AW: one sentence the writer cut short (its trailing clause dropped) and what the code did: put back in place, put back with the slide moved to `to`, or kept shortened. */
+export interface RestoreRow { slide: number; sentence: string; shown: string; result: 'restored' | 'moved' | 'kept'; layout: string; to?: string }
+/** Round AW: the minimum text sizes a slide with a sentence put back must keep: title 48, body 44, the page chrome 36. */
+const RESTORE_MIN: Record<string, number> = { title: 48, body: 44, recurring: 36 };
+const underMinimum = (layers: unknown[]): boolean =>
+  (layers as TextLayer[]).some((l) => {
+    const min = RESTORE_MIN[l.name ?? ''];
+    if (l.kind !== 'text' || !min || l.visible === false || !(l.text ?? '').trim()) return false;
+    let size = l.style?.size ?? 0;
+    try { size = layoutText(l).size; } catch { /* fonts not ready: the design size */ }
+    return Math.round(size) < min;
+  });
+/** Round AW: the plain note for one row. */
+export function restoreNote(r: RestoreRow): string {
+  const head = `slide ${r.slide}: the writer cut the end of the sentence "${r.sentence}" (the slide showed "${r.shown}")`;
+  if (r.result === 'restored') return `${head}; the code put the whole sentence back from your text, and it fits on the slide.`;
+  if (r.result === 'moved') return `${head}; the whole sentence does not fit "${r.layout}", so the code put it back and moved the slide to "${r.to}", which shows every word.`;
+  return `${head}; the whole sentence does not fit this slide or any layout that keeps its words and its picture, so the slide keeps the shortened words and the sentence is listed under the slide count.`;
+}
+/**
+ * Round AW: with "Keep every sentence" on, a sentence the writer cut short (sentenceRestore.ts) goes back whole, copied exactly from the text. It is used only when the slide still passes
+ * its layout's field limits and draws in its place in the deck with no problem (the text-fits rules: the 48 px margins, the chrome, no overlap; the field bottom of Round AU) at sizes not
+ * under title 48, body 44 and chrome 36. Otherwise the slide moves to a layout that shows every word, gives its picture a good home and adds no repeat to the deck's rotation; with none,
+ * it keeps the writer's shortened words and the row says so. `only`: the slides to look at (the ones a retry redid). No model call.
+ */
+export async function applySentenceRestore(specs0: SlideSpec[], look: Look, style: LayoutStyle, handle: string, source: string, ctx?: CtaCtx, only?: Set<number>): Promise<{ specs: SlideSpec[]; rows: RestoreRow[] }> {
+  let specs = specs0;
+  const rows: RestoreRow[] = [];
+  const pics = (look.images ?? []) as PicInfo[];
+  // the slide drawn in its place in the deck (the pictures placed as the deck places them); null when it breaks a rule
+  const drawIn = async (deck: SlideSpec[], i: number): Promise<{ built: Built; placed: SlideSpec } | null> => {
+    const rot = deckRotation(deck, look, style);
+    const rot0 = deckRotation(specs, look, style);
+    if ([...rot.repeats.keys()].some((k) => !rot0.repeats.has(k))) return null;
+    const placed = pics.length ? placeImages(deck, rot.variants, pics) : deck;
+    const sp = placed[i];
+    if (slideProblems(sp, look, ctx).length) return null;
+    const rc = rot.cuts[i];
+    const d = await drawOne(sp, rot.variants[i], style, { handle, index: i, total: deck.length, cut: rc.cut, invert: rc.invert, density: sp.density ?? 'normal', ground: rc.ground });
+    if (!d.built || d.problems.length || underMinimum(d.built.layers as unknown[])) return null;
+    return { built: d.built, placed: sp };
+  };
+  const tried = new Set<string>();
+  for (;;) {
+    const cut = cutSentencesOf(source, specs.map((s) => fieldTexts(s.fields))).find((c) => (!only || only.has(c.slide)) && !tried.has(c.sentence));
+    if (!cut) break;
+    tried.add(cut.sentence);
+    const i = cut.slide;
+    const sp = specs[i];
+    const base = { slide: i + 1, sentence: cut.sentence, shown: cut.shown, layout: sp.layout };
+    const whole: SlideSpec = { ...sp, fields: withField(sp.fields, cut.key, cut.restored) };
+    const put = (next: SlideSpec) => specs.map((s, k) => (k === i ? next : s));
+    if (await drawIn(put(whole), i)) {
+      specs = put(whole);
+      rows.push({ ...base, result: 'restored' });
+      continue;
+    }
+    // another layout: never for the cover, the closing, a layout or picture the person chose, or a slide with several pictures
+    let moved: SlideSpec | null = null;
+    const ids = usedIds(sp.fields);
+    const pic = ids.length === 1 ? pics.find((p) => p.id === ids[0]) : undefined;
+    if (!isCoverLayout(sp.layout) && !/^cta|closing/.test(sp.layout) && !sp.pin?.layout && sp.pin?.picture === undefined && ids.length <= 1 && (!ids.length || pic)) {
+      const ref = ids.length ? String(Object.entries(sp.fields).find(([k, v]) => isImageKey(k) && String(v).includes(ids[0]))?.[1] ?? '') : '';
+      const text: SlideSpec = { ...whole, fields: Object.fromEntries(Object.entries(whole.fields).filter(([k]) => !isImageKey(k))) as Fields };
+      const look1: Look = pic ? { ...look, images: [pic], hasPhoto: true } : { ...look, images: [], hasPhoto: false };
+      for (const o of layoutOptionsFor(text, look1)) {
+        if (o.current || o.dropped.length || o.droppedCore.length || isCoverLayout(o.layout) || /^cta|closing/.test(o.layout) || isPhotoOnly(o.layout)) continue;
+        const picLayout = (IMAGE_LAYOUT_IDS as readonly string[]).includes(o.layout);
+        if (pic ? !picLayout || imagesNeeded(o.layout) !== 1 || imageSlotsOf(o.layout).length !== 1 : picLayout) continue;
+        for (const v of (pic ? [0, 1] : [null]) as (0 | 1 | null)[]) {
+          if (pic && v !== null && !hasEnoughPictures(o.layout, [pic], v)) continue;
+          const slot = pic && v !== null ? imageSlotsOf(o.layout, v)[0] : null;
+          const next: SlideSpec = { ...sp, layout: o.layout, fields: { ...o.fields, ...(slot ? { [slot.field]: ref } : {}) } as Fields, density: undefined, variant: undefined, ...(v !== null ? { pin: { ...sp.pin, variant: v } } : {}) };
+          const got = await drawIn(put(next), i);
+          if (!got) continue;
+          if (pic && v !== null) {
+            const fills = got.built.fills ?? [];
+            const imgs = (got.built.images ?? []).map((p, k) => { const f = fills.find((x) => x.fill && x.index === k); return f ? { ...p, filledCut: f.cut } : p; });
+            const fit = photoFitOf(imgs, pic.id, o.layout, v);
+            if (!fit || !goodHome(fit, pic)) continue;
+          }
+          moved = next;
+          break;
+        }
+        if (moved) break;
+      }
+    }
+    if (moved) {
+      specs = put(moved);
+      rows.push({ ...base, result: 'moved', to: moved.layout });
+    } else rows.push({ ...base, result: 'kept' });
+  }
+  return { specs, rows };
+}
 export interface OwnScript { title: string; specs: SlideSpec[]; script: CarouselScript; /** Per slide: 'simple' = the simple (prose) layout because the text is long; 'kept' = no layout fits, the words are kept and the slide is drawn with the style's template. */ marks?: ('simple' | 'kept' | null)[] }
 export async function designLibraryDeck(req: WriteRequest, look: Look, handle: string, p: WriteProvider, signal: AbortSignal, onPhase: (ph: 'writing' | 'retrying') => void = () => undefined, own?: OwnScript): Promise<GenerateResult & { designed: Designed }> {
   const t0 = performance.now();
@@ -1871,6 +1969,15 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     arr.forEach((d, i) => d && out.set(i, d));
     return { out, rot };
   };
+  // Round AW: with "Keep every sentence" on, a sentence the writer cut short (its trailing clause dropped) goes back whole when it fits: the first answer is checked the way a retry is
+  // (applySentenceRestore). Before the photo steps, so they place the pictures with every word on the slides.
+  const restoreOn = !own && KEEP_EVERY_SENTENCE && req.format === 'carousel' && req.keepEverySentence !== false && !!req.text.trim();
+  let restoreRows: RestoreRow[] = [];
+  if (restoreOn) {
+    const sr = await applySentenceRestore(specs, look, style, handle, req.text, ctaCtx);
+    specs = sr.specs;
+    restoreRows = sr.rows;
+  }
   // Round N: a photo goes where it looks good: how much of its slot it fills and how much a crop cuts, measured on the slide as drawn (photoShape.ts), no model call
   let shapeRows: ShapeRow[] = [];
   if (look.images?.length && photoShapeRule.on) {
@@ -1954,6 +2061,12 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     }
     // the slides the retry changed get the passes the first answer had: a second chance for a picture still unused (Round Q), then the list numbers of the text (Round AI), last, so
     // a slide the rescue moved to a picture layout still gets its number in that layout
+    // Round AW: a redone slide gets the same check as the first answer: a sentence its answer cut short goes back whole when it fits
+    if (restoreOn && changed.size) {
+      const sr = await applySentenceRestore(specs, look, style, handle, req.text, ctaCtx, changed);
+      specs = sr.specs;
+      restoreRows = [...restoreRows.filter((r) => !changed.has(r.slide - 1)), ...sr.rows].sort((a, b) => a.slide - b.slide);
+    }
     if (changed.size || refused.size) {
       if (look.images?.length && pictureRescueRule.on) {
         const rs = await applyPictureRescue(specs, look, style, handle, ctaCtx);
@@ -2185,6 +2298,8 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
   const seconds = Math.round((performance.now() - t0) / 100) / 10;
   // the pictures of the project and what became of them in the FINAL deck
   const pictureUse: LibraryReport['pictureUse'] = look.images?.length ? pictureUseOf(specs, look.images) : undefined;
+  // Round AW: the slide numbers of the final deck (photo slides added after the passes move the slides after them)
+  restoreRows = restoreRows.map((r) => { const k = specs.findIndex((s) => fieldTexts(s.fields).some((f) => f.text.includes(r.result === 'kept' ? r.shown : r.sentence))); return k >= 0 ? { ...r, slide: k + 1 } : r; });
   const report: LibraryReport = {
     route: 'library',
     ...(own ? {} : { slidesRequested: n, keepEverySentence: req.keepEverySentence !== false }),
@@ -2220,8 +2335,10 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     ...(own?.marks?.some(Boolean) ? { ownMarks: own.marks } : {}),
     ...(tr.trims.length ? { trims: tr.trims } : {}),
     ...(writerClosing ? { writerClosing } : {}),
+    ...(restoreRows.length ? { sentenceRestore: restoreRows } : {}),
   };
   designed.library = report;
+  report.codeAdjustments.push(...restoreRows.map(restoreNote));
   report.codeAdjustments.unshift(...tr.trims.map(trimNote));
   designed.notes.push(...pictureSwaps.map((w) => `Pictures: slide ${w.slide} ${w.from} -> ${w.to} (${w.why})`));
   report.codeAdjustments.push(...repairs.map((r) => `slide ${r.slide}: ${r.from}${r.result === 'repaired' ? ' -> ' + r.to : ''} (${r.result}: ${r.failed.join('; ')})`));

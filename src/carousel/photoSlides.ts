@@ -162,16 +162,20 @@ export function photoSlidesOf(specs: SlideSpec[], metas: { id: string; kind?: st
  * nothing about sentences.
  *  - photo slides filled spare slides: "You asked for 7 slides. Your text needed 5, so 2 photo slides were added for your pictures." (+ " 1 sentence still did not fit; it is listed below.")
  *  - the text needed more slides (Round O / Q): "Your text needed 9 slides instead of 7 so no sentence is lost." or "..., but 2 sentences still did not fit; they are listed below."
+ * Round AW: `cutShort`: how many of the missing sentences the writer cut short and the code never tried to put back (a deck made before Round AW): those are said to be cut short by the
+ * writer, not to "not fit" ("..., but 2 sentences were cut short by the writer; they are listed below.").
  */
-export function slideCountLine(o: { asked: number | null; total: number; photo: number; keep: boolean; missing: number }): string | null {
+export function slideCountLine(o: { asked: number | null; total: number; photo: number; keep: boolean; missing: number; cutShort?: number }): string | null {
   if (o.asked === null) return null;
   const text = o.total - o.photo;
   const s = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  const still = o.keep && o.missing > 0 ? ` ${s(o.missing, 'sentence')} still did not fit; ${o.missing === 1 ? 'it is' : 'they are'} listed below.` : '';
+  const u = Math.min(o.cutShort ?? 0, o.missing);
+  const why = u === 0 ? `${s(o.missing, 'sentence')} still did not fit` : u === o.missing ? `${s(o.missing, 'sentence')} ${o.missing === 1 ? 'was' : 'were'} cut short by the writer` : `${s(o.missing, 'sentence')} are not whole on any slide (${u} cut short by the writer)`;
+  const still = o.keep && o.missing > 0 ? ` ${why.replace(/^./, (c) => c.toUpperCase())}; ${o.missing === 1 ? 'it is' : 'they are'} listed below.` : '';
   const added = (n: number) => `${s(n, 'photo slide')} ${n === 1 ? 'was' : 'were'} added for your pictures.`;
   if (o.photo > 0 && text < o.asked) return `You asked for ${s(o.asked, 'slide')}. ${o.keep ? 'Your text needed' : 'The writer made'} ${text}, so ${added(o.photo)}${still}`;
   if (text > o.asked) {
-    const head = !o.keep ? `The writer made ${text} slides instead of ${o.asked}.` : o.missing === 0 ? `Your text needed ${text} slides instead of ${o.asked} so no sentence is lost.` : `Your text needed ${text} slides instead of ${o.asked}, but ${s(o.missing, 'sentence')} still did not fit; ${o.missing === 1 ? 'it is' : 'they are'} listed below.`;
+    const head = !o.keep ? `The writer made ${text} slides instead of ${o.asked}.` : o.missing === 0 ? `Your text needed ${text} slides instead of ${o.asked} so no sentence is lost.` : `Your text needed ${text} slides instead of ${o.asked}, but ${why}; ${o.missing === 1 ? 'it is' : 'they are'} listed below.`;
     return o.photo > 0 ? `${head} ${added(o.photo)}` : head;
   }
   return o.photo > 0 ? added(o.photo) : null;

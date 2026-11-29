@@ -56,7 +56,8 @@ import { ACTIVE_STYLE, activeReference, clearActiveReference, useActiveReference
 import { cancelJob } from '../live/jobs';
 import { sizeOf as sizeOfPic, urlOf as urlOfPic } from './photoLibrary';
 import { contentOr } from './pictureKind';
-import { sourceNotOnSlidesOf, visibleTextOf } from './sourceCheck';
+import { sourceNotOnSlidesOf, visibleTextOf, visibleTextsOf } from './sourceCheck';
+import { cutSentencesOf, restoreLine } from './sentenceRestore';
 import { ensureTemplatesLoaded, isUserStyle, targetWarning, useTemplatesVersion } from '../reference/templates';
 import { platformOf, platformWarning } from './platform';
 import { PhotosStrip } from './PhotosStrip';
@@ -1115,7 +1116,17 @@ export default function CarouselPage() {
   const unusedLine = doc.designed?.library?.plan ? picturesUnusedLine(picturesUnusedOf(doc.designed.library.plan.specs, pictures)) : null;
   // Round R: the slide-count line, and the room for photo slides (the platform's cap, or the app's maximum)
   const photoSlideCount = doc.designed?.library?.plan?.specs.filter((s) => s.photoSlide).length ?? 0;
-  const countLine = doc.designed?.library?.manualEdits?.removed.length ? null : slideCountLine({ asked: slidesAsked, total: slides.length, photo: photoSlideCount, keep: doc.designed?.library?.keepEverySentence !== false, missing: notOnSlides.count });
+  // Round AW: the sentences the writer cut short: put back by the code (the slide that shows each now), still cut short on a slide (the code tried and the whole sentence did not fit, or
+  // a deck made before Round AW, where nothing tried); measured on the slides as drawn, so an edit or a style switch is read again with no call
+  const keepAsked = doc.designed?.library?.keepEverySentence !== false;
+  const slideTexts = slides.map((s) => visibleTextsOf((s as unknown as { plan?: { layers?: unknown[] } }).plan?.layers ?? []));
+  const cutNow = doc.topic?.trim() && slides.length ? cutSentencesOf(doc.topic, slideTexts.map((ts) => ts.map((text, n) => ({ key: String(n), text })))) : [];
+  const restoreRows = doc.designed?.library?.sentenceRestore ?? [];
+  const keptCut = new Set(restoreRows.filter((r) => r.result === 'kept').map((r) => r.sentence));
+  const cutList = cutNow.map((c) => ({ slide: c.slide + 1, tried: keptCut.has(c.sentence) }));
+  const backList = restoreRows.filter((r) => r.result !== 'kept' && !notOnSlides.sentences.includes(r.sentence)).map((r) => { const k = slideTexts.findIndex((ts) => sourceNotOnSlidesOf(r.sentence, [ts.join(' ')]).count === 0); return { slide: k >= 0 ? k + 1 : r.slide, moved: r.result === 'moved' }; });
+  const restoredLine = keepAsked && doc.topic?.trim() ? restoreLine(backList, cutList) : null;
+  const countLine = doc.designed?.library?.manualEdits?.removed.length ? null : slideCountLine({ asked: slidesAsked, total: slides.length, photo: photoSlideCount, keep: keepAsked, missing: notOnSlides.count, cutShort: cutList.filter((c) => !c.tried).length });
   const slideMax = Math.min(SLIDE_RANGE[doc.format][1], SLIDES_MAX, doc.format === 'carousel' && platformOf(options.platform) ? platformOf(options.platform)!.max : Infinity);
   const photoRoom = doc.designed?.library?.plan ? slideMax - doc.designed.library.plan.specs.length : 0;
   const unusedPhotos = doc.designed?.library?.plan ? unusedPictures(doc.designed.library.plan.specs, photoInfos).filter((p) => p.content !== 'screenshot').length : 0;
@@ -1770,6 +1781,10 @@ export default function CarouselPage() {
           // Round O: the deck has more slides than the person picked (the writer's answer is kept whole: never a slide removed); a plain line, not a warning. Round Q: it never contradicts the
           // sentences notice. Round R: photo slides that filled the slides the text did not need are said so (photoSlides.slideCountLine)
           <p className="small cr-info" data-testid="slide-count-line">{countLine}</p>
+        )}
+        {hasWork && restoredLine && (
+          // Round AW: what became of the sentences the writer cut short (sentenceRestore.restoreLine), in plain words
+          <p className="small cr-info" data-testid="restore-line">{restoredLine}</p>
         )}
         {hasWork && (notOnSlides.count > 0 || notOnSlides.emojis.length > 0) && (
           // Round M: sentences of the person's text that are on no slide (measured, never changed); no notice when every sentence is on a slide. Round O: a neutral note, not the red of a phone warning.
