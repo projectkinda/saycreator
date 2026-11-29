@@ -35,6 +35,7 @@ import { heroPass, picturePass, screenshotPass, separatePictureRuns, type Pictur
 import { isTallShot, photoFitOf, shapePass, tallShotTooSmall, type ShapeRow } from './photoShape';
 import { goodHome, rescuePass, type RescueRow } from './pictureRescue';
 import { cutSentencesOf, fieldTexts, withField } from './sentenceRestore';
+import { cutLine } from './plainWords';
 import { photoVarietyRule, varietyPass, type VarietyRow } from './photoVariety';
 import { isPhotoOnly } from './layouts/photoOnly';
 import { addPhotoSlides, SLIDES_MAX, type PhotoSlideAdded } from './photoSlides';
@@ -1121,6 +1122,7 @@ export function trimNote(t: Trim): string {
   if (t.field === 'button repeat') return `slide ${t.slide}: the button${t.from.includes(' / ') ? 's' : ''} "${t.from.split(' / ').join('" and "')}" only repeated the start of the words above or below, so they are shown once (${t.to === 'statement-card' ? 'the closing has no button now' : 'one button is left'}); every word is still on the slide.`;
   if (t.field === 'list number twice') return `slide ${t.slide} showed its list number twice (in its number field and in front of the headline), so the code kept the one in front: "${t.to}".`;
   if (t.field === 'list number') return t.to ? (/^\d+$/.test(t.to) ? `slide ${t.slide} is item ${t.to} of the numbered list in your text, so the code shows its number ${t.to}.` : `slide ${t.slide} is an item of the numbered list in your text, so the code put its number in front: "${t.to}".`) : `slide ${t.slide} is item ${t.max} of the numbered list in your text, but its number would make the headline too long for this layout, so it is shown without it.`;
+  if (t.field === 'closing caption') return t.to === t.from ? `slide ${t.slide}: the line under the closing headline, "${t.from}", is now the card's caption, whole: nothing of it was cut.` : `slide ${t.slide}: the line under the closing headline, "${t.from}", is ${t.from.length} letters, longer than the ${t.max} a card's caption holds, so it is shown cut at a word: "${t.to}" (the words after it are not on the slide).`;
   if (t.field === 'emoji') return `slide ${t.slide}: the writer left out the ${t.from} of your text, so the code put it back after the same words: "${t.to}".`;
   if (t.field === 'invented button') return `slide ${t.slide}: the button "${t.from}" is not your words (${t.to.split(';')[0]}), so the code left it out:${t.to.split(';').slice(1).join(';')}.`;
   if (t.field === 'closing sub line') return `slide ${t.slide}: the line under the closing headline, "${t.from}", uses words that are not in the text, so the code left it out (an offer or promise is never invented).`;
@@ -1185,8 +1187,13 @@ export function dropBadButtons(specs: SlideSpec[], ctx?: CtaCtx): { specs: Slide
     trims.push({ slide: i + 1, field: 'button', from: labels, to: s.layout === 'contact-closing' ? '(no button)' : '(closing statement, no button)', max: 20 });
     if (s.layout === 'contact-closing') return { ...s, fields: Object.fromEntries(Object.entries(s.fields).filter(([k]) => k !== 'button')) as Fields };
     const f = s.fields;
-    const cap = [f.sub, f.line1, f.line].find((x) => typeof x === 'string' && x.trim()) as string | undefined;
-    return { layout: 'statement-card', fields: { headline: String(f.headline ?? '').trim(), ...(cap ? { caption: cap.trim().slice(0, 60) } : {}) } as Fields, accents: s.accents };
+    const cap0 = ([f.sub, f.line1, f.line].find((x) => typeof x === 'string' && x.trim()) as string | undefined)?.trim();
+    // Round AW: the line under the headline becomes the card's caption whole when it fits the caption's limit; only a longer one is cut (at a word, with "…", the shared rule), and the
+    // note says either way what became of it (it was cut to 60 letters with no note)
+    const capMax = layoutDef('statement-card')?.fields.find((x) => x.name === 'caption')?.max ?? 60;
+    const cap = cap0 && cap0.length > capMax ? cutLine(cap0, 40) : cap0;
+    if (cap0) trims.push({ slide: i + 1, field: 'closing caption', from: cap0, to: cap ?? '', max: capMax });
+    return { layout: 'statement-card', fields: { headline: String(f.headline ?? '').trim(), ...(cap ? { caption: cap } : {}) } as Fields, accents: s.accents };
   });
   return { specs: out, trims };
 }
