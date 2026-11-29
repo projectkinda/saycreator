@@ -1,6 +1,6 @@
-// Round AW part 2: photo-top-bleed. The photo covers the slide from the top edge and both side edges (no band of ground above it) down to 55-60% of the slide; the page chrome sits on
-// the photo and reads (Round V's repair); the headline (76, never under 56) and the text (44) sit below inside the margins. Landscape, square and 4:5 photos; a 3:4 photo would lose 44%, a
-// 2:3 portrait, a screenshot, a stand-in or a subject under the page number are refused in plain words. Hidden from the writer; the picker shows it, and photo-card, as a tile on every
+// Round AW part 2: photo-top-bleed. The photo covers the slide from the top edge and both side edges (no band of ground above it) down to 55-60% of the slide; the page counter is
+// in the footer on the slide's own ground (Round AW part 2b), and the chrome still on the photo (the handle) reads (Round V's repair); the headline (76, never under 56) and the text (44) sit
+// below inside the margins. Landscape, square and 4:5 photos; a 3:4 photo would lose 44%, a 2:3 portrait, a screenshot or a stand-in are refused in plain words. Hidden from the writer; the picker shows it, and photo-card, as a tile on every
 // photo slide from the first time it opens; a layout the person picks is never moved by the code. ZERO model calls; pictures made in the page.
 import { expect, test, type Page } from '@playwright/test';
 import { deckDrawn, openTab, toStep } from './ui';
@@ -33,8 +33,9 @@ const HELP = `window.__AW = (() => {
     const why = await DL.bleedRefusal(d, fields.image, info);
     const st = await DL.settlePhotoContrast([d], ['photo-top-bleed']);
     const b = st.drawn[0].built;
-    const texts = b.layers.filter((l) => l.kind === 'text' && l.visible !== false && (l.text ?? '').trim()).map((l) => { let size = l.style?.size; try { size = T.layoutText(l).size; } catch {} return { name: l.name, text: l.text, x: l.x, y: l.y, w: l.width, h: l.height, size: Math.round(size) }; });
-    return { why, images: b.images, drawn: b.drawnPictures, texts, row: st.rows[0] ?? null, fieldBottom: b.fieldBottom };
+    const DR = await import('/src/carousel/layouts/draw.ts');
+    const texts = b.layers.filter((l) => l.kind === 'text' && l.visible !== false && (l.text ?? '').trim()).map((l) => { let size = l.style?.size; try { size = T.layoutText(l).size; } catch {} return { name: l.name, text: l.text, x: l.x, y: l.y, w: l.width, h: l.height, size: Math.round(size), ground: l.style?.color ? DR.contrast(l.style.color, b.fieldBg) : null }; });
+    return { why, images: b.images, drawn: b.drawnPictures, texts, row: st.rows[0] ?? null, fieldBottom: b.fieldBottom, pageIndex: !!style.deco?.pageIndex };
   };
   return { scene, PICS, use, draw };
 })();`;
@@ -47,7 +48,7 @@ const ref = (id: string, w: number, h: number, photo = true) => `picture:${id}#w
 const draw = (page: Page, styleId: string, fields: Record<string, string>, v: 0 | 1, info?: Record<string, unknown>) => page.evaluate(({ styleId, fields, v, info }) => (window as any).__AW.draw(styleId, fields, v, info), { styleId, fields, v, info }) as Promise<any>;
 const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
 
-test('AWB1 a 3:2 photo on all 15 styles, both looks: the photo from the top edge across the whole width down to 55-60% of the slide; the words below inside the margins and the text area at 76 / 44; the chrome on the photo reads; every word', async ({ page }) => {
+test('AWB1 a 3:2 photo on all 15 styles, both looks: the photo from the top edge across the whole width down to 55-60% of the slide; the words below inside the margins and the text area at 76 / 44; the page counter in the footer on the ground at 4.5:1, never on the photo; every word', async ({ page }) => {
   await setup(page, { land: [2400, 1600] });
   for (const s of STYLES) for (const v of [0, 1] as const) {
     const tag = `${s} look ${v + 1}`;
@@ -71,14 +72,27 @@ test('AWB1 a 3:2 photo on all 15 styles, both looks: the photo from the top edge
     expect(t.find((x: any) => x.name === 'title').size, tag).toBeGreaterThanOrEqual(56);
     expect(t.find((x: any) => x.name === 'body').size, tag).toBeGreaterThanOrEqual(44);
     for (const x of r.texts.filter((x: any) => x.name === 'recurring')) expect(x.size, tag).toBeGreaterThanOrEqual(36);
-    // the chrome on the photo reads (4.5:1, after Round V's repair)
+    // Round AW part 2b: the page counter is in the footer on the slide's own ground, outside the photo box (the photo's band from the top edge), at 4.5:1 or better on the ground, inside
+    // the 48 px margins; style-4 and style-8 draw no counter (their footer is the handle and the brand)
+    const counter = r.texts.find((x: any) => x.name === 'recurring' && (/^\d+ \/ \d+$/.test(x.text.trim()) || (r.pageIndex && /^\d{2}$/.test(x.text.trim()))));
+    if (s === 'style-4' || s === 'style-8') expect(counter, tag).toBeUndefined();
+    else {
+      expect(counter, `${tag}: a page counter`).toBeTruthy();
+      expect(counter.y, `${tag}: the counter is in the footer, below the photo`).toBeGreaterThanOrEqual(Math.max(band, 1200));
+      expect(counter.y + counter.h, tag).toBeLessThanOrEqual(1350);
+      expect(counter.x, tag).toBeGreaterThanOrEqual(48);
+      expect(counter.x + counter.w, tag).toBeLessThanOrEqual(1032);
+      expect(counter.ground, `${tag}: the counter on the ground`).toBeGreaterThanOrEqual(4.5);
+      for (const x of r.texts.filter((x: any) => x.name === 'recurring' && x !== counter && x.y > 1200)) expect(x.x + x.w <= counter.x || x.x >= counter.x + counter.w, `${tag}: the counter clear of "${x.text}"`).toBe(true);
+    }
+    // the chrome still on the photo (the handle) reads (4.5:1, after Round V's repair)
     for (const role of r.row?.roles ?? []) if (role.role === 'recurring') expect(role.pass, `${tag}: ${role.text}`).toBe(true);
     const shown = new Set(words(t.map((x: any) => x.text).join(' ')));
     for (const w of words(`4. ${HEAD} ${BODY}`)) expect(shown.has(w), `${tag}: "${w}"`).toBe(true);
   }
 });
 
-test('AWB2 the photos it takes and refuses, in plain words: landscape and square yes; 4:5 with the band at its tallest; 3:4 would lose 44%; 2:3, a screenshot, a stand-in and a subject under the page number are refused', async ({ page }) => {
+test('AWB2 the photos it takes and refuses, in plain words: landscape, square and a subject near the top edge yes; 4:5 with the band at its tallest; 3:4 would lose 44%; 2:3, a screenshot and a stand-in are refused', async ({ page }) => {
   await setup(page, { land: [2400, 1600], sq: [2000, 2000], p45: [1600, 2000, { sy: 0.55, ss: 0.25 }], p34: [1500, 2000], p23: [1600, 2400], high: [2400, 1600, { sy: 0.08, ss: 0.25 }], shot: [2400, 1600] });
   const f = (image: string) => ({ headline: HEAD, body: 'At sunset the narrow street frames the river.', image });
   const r: Record<string, any> = {};
@@ -97,8 +111,9 @@ test('AWB2 the photos it takes and refuses, in plain words: landscape and square
   expect(r.p45.images[0].y + r.p45.images[0].h).toBe(810);
   expect(r.p34.why).toBe('The band at the top would cut away 44% of this photo (the most is 40%).');
   expect(r.p23.why).toBe('This photo is too tall (2:3 or taller): the band at the top would cut away more than 40% of it.');
-  expect(r.high.why).toBe('The subject of this photo would sit right under the page number at the top.');
-  expect(r.shot.why).toBe("A screenshot never runs out to the slide's edges under the page number.");
+  // Round AW part 2b: the counter is not on the photo, so a subject near the top edge is no longer a reason to refuse
+  expect(r.high.why).toBeNull();
+  expect(r.shot.why).toBe("A screenshot never runs out to the slide's edges.");
   expect(r.stand.why).toBe("Only your own photos run out to the slide's edges; this picture is a stand-in.");
   // a stand-in is drawn in the band under the chrome, never out to the edges
   expect(r.stand.images[0].y).toBeGreaterThan(0);

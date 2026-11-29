@@ -10,7 +10,8 @@ import { markerInk, type RLayer } from '../../reference/recreate';
 import { accentWithinAt } from '../../reference/accentWithin';
 import { resolveSvgTokens } from '../../reference/faithful';
 import { balanceVertical, clampSlots, finalGuards, fitSlots, readingOrder, recurringLayers, recurringMarkup, resolveCollisions, stepperSvg } from '../designed';
-import { avatarMarkup, chromeFor } from './chrome';
+import { avatarMarkup, chromeFor, counterToFooter, isPageCounter } from './chrome';
+import { measureWidth } from '../../image-engine/draw/text';
 import { avoidChrome } from './chromeAvoid';
 import { cropRect, parseRef } from './images';
 import { containRect, edgeColour, needsContain, SHARP_WHOLE_SHARE } from './pictureFit';
@@ -409,7 +410,13 @@ export async function buildSlide(layoutId: string, variant: 0 | 1, fields0: Fiel
   }
   notes.push(...r.notes);
   // The chrome (profile header, counter, swipe cue) uses the field's roles; an item on the plane takes the plane's ink, one that straddles the plane edge an ink that reads on both.
-  const rec = chromeFor({ handle: o.handle, name: o.name, index: o.index, total: o.total, profile: !!st.devices.profileHeader, font: st.fonts.body, deco: st.deco, site: st.site }).map((c) => {
+  const rec0 = chromeFor({ handle: o.handle, name: o.name, index: o.index, total: o.total, profile: !!st.devices.profileHeader, font: st.fonts.body, deco: st.deco, site: st.site });
+  // Round AW part 2b: a photo that reaches the top edge keeps the page counter off it: the counter goes to the footer, on the ground, in the style's muted ink when that reads at 4.5:1,
+  // else in its text ink
+  const rec1 = plan.counterDown
+    ? counterToFooter(rec0, st.deco, (t, z) => measureWidth(t, st.fonts.body, 500, z)).map((c) => (isPageCounter(c, st.deco) && c.y > 1200 && contrast(F.muted, F.bg) < 4.5 ? { ...c, fill: '$fText' } : c))
+    : rec0;
+  const rec = rec1.map((c) => {
     if (c.shape) return c;
     const w = c.text.length * c.size * 0.58;
     const x0 = c.anchor === 'end' ? c.x - w : c.anchor === 'middle' ? c.x - w / 2 : c.x;

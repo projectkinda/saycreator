@@ -1,17 +1,13 @@
 // Round AW part 2: when a photo may run out to the top and side edges of the slide (photo-top-bleed). Measured on the slide as drawn: the photo must be the person's own (not a stand-in, not a
-// screenshot), not a 2:3 or taller portrait, cut by at most 40% to fill the band, with its important part (the saliency box, 90% of it) and every face inside what the band shows and away from the
-// strip at the top where the page chrome sits. The chrome's contrast is settled by the caller (designLibrary.bleedRefusal: Round V's repair must reach 4.5:1). Each refusal is one plain sentence
-// the picker shows. No model call.
+// screenshot), not a 2:3 or taller portrait, cut by at most 40% to fill the band, with its important part (the saliency box, 90% of it) and every face inside what the band shows. The page counter
+// is not on the photo (Round AW part 2b: it goes to the footer), so nothing is refused for sitting under it. The contrast of any chrome still on the photo (a handle) is settled by the caller
+// (designLibrary.bleedRefusal: Round V's repair must reach 4.5:1). Each refusal is one plain sentence the picker shows. No model call.
 import { facesOf } from './faceFind';
 import { salientBox, SALIENT_KEEP } from './layouts/fillSlide';
 import { parseRef } from './layouts/images';
 import type { Built } from './layouts';
 
 export const BLEED_LAYOUT = 'photo-top-bleed';
-/** The strip at the top of the slide where the page chrome sits (the handle, the page number): no face and at most 10% of the subject under it. */
-export const BLEED_STRIP = 150;
-/** The most of its saliency box a photo may have under the chrome strip. */
-export const BLEED_STRIP_SHARE = 0.1;
 /** The most a photo may lose (width or height) to fill the band. */
 export const BLEED_MAX_CUT = 0.4;
 /** A portrait narrower than this (width / height) is refused: 2:3 (0.667) and taller. 3:4 and 4:5 are tried (the cut decides). */
@@ -19,13 +15,12 @@ export const BLEED_MIN_ASPECT = 0.7;
 
 export const BLEED_WHY = {
   standIn: 'Only your own photos run out to the slide\'s edges; this picture is a stand-in.',
-  screenshot: 'A screenshot never runs out to the slide\'s edges under the page number.',
+  screenshot: 'A screenshot never runs out to the slide\'s edges.',
   tall: 'This photo is too tall (2:3 or taller): the band at the top would cut away more than 40% of it.',
   cut: (pct: number) => `The band at the top would cut away ${pct}% of this photo (the most is 40%).`,
   subject: 'The band at the top would cut off the important part of this photo.',
   face: 'The band at the top would cut off a face in this photo.',
-  strip: 'The subject of this photo would sit right under the page number at the top.',
-  contrast: 'The page number would not read on this photo, even on a plate.',
+  contrast: 'The handle at the top would not read on this photo, even on a plate.',
 };
 
 /** What a picture can never be in photo-top-bleed, before any drawing: a stand-in, a screenshot, a 2:3 or taller portrait. null: it may be tried. */
@@ -58,23 +53,20 @@ export async function bleedPhotoRefusal(b: Pick<Built, 'images' | 'fills' | 'dra
   const fill = b.fills?.find((f) => f.picture === ref.id);
   if (fill && !fill.fill) return BLEED_WHY.subject;
   if (dp.y > 1 || dp.w < 1079) return BLEED_WHY.subject;
-  // the important part and the faces, on the slide: inside what the band shows, away from the chrome strip
+  // the important part and the faces, on the slide: inside what the band shows
   const toSlide = (u: { x0: number; y0: number; x1: number; y1: number }) => ({ x0: dp.x + u.x0 * dp.w, x1: dp.x + u.x1 * dp.w, y0: dp.y + u.y0 * dp.h, y1: dp.y + u.y1 * dp.h });
   const area = (r: { x0: number; y0: number; x1: number; y1: number }) => Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0);
   const clip = (r: { x0: number; y0: number; x1: number; y1: number }, c: { x0: number; y0: number; x1: number; y1: number }) => ({ x0: Math.max(r.x0, c.x0), y0: Math.max(r.y0, c.y0), x1: Math.min(r.x1, c.x1), y1: Math.min(r.y1, c.y1) });
   const shown = { x0: 0, y0: 0, x1: 1080, y1: band };
-  const strip = { x0: 0, y0: 0, x1: 1080, y1: BLEED_STRIP };
   const sb = await salientBox(src, ref.fx, ref.fy);
   if (sb) {
     const s = toSlide(sb);
     const a = area(s);
     if (a > 0 && area(clip(s, shown)) / a < SALIENT_KEEP - 1e-9) return BLEED_WHY.subject;
-    if (a > 0 && area(clip(s, strip)) / a > BLEED_STRIP_SHARE + 1e-9) return BLEED_WHY.strip;
   }
   for (const f of (await facesOf(src)) ?? []) {
     const s = toSlide(f);
     if (s.x0 < -1 || s.x1 > 1081 || s.y0 < -1 || s.y1 > band + 1) return BLEED_WHY.face;
-    if (s.y0 < BLEED_STRIP) return BLEED_WHY.strip;
   }
   return null;
 }

@@ -174,6 +174,8 @@ export interface Plan {
   longProse?: { kind: 'lead' | 'paragraphs'; body: number; lead?: number; ratio?: number; bodyW: number; paras: number; /** Round AU: the heading's size when it stepped down from 88 to fit. */ head?: number; /** Round AU: the 40-letters-per-line cap was lifted to fit. */ wide?: boolean };
   /** Round AU: the layout refuses this text (a plain sentence why): the slide is not accepted (ok: false), so the deck's retry and fallbacks take over. */
   refuse?: string;
+  /** Round AW part 2b: the photo reaches the slide's top edge (a band with the words below it): the page counter goes down to the footer, on the slide's own ground. */
+  counterDown?: boolean;
   /** Round Y: the closing look this plan draws (closingLooks.ts). */
   closingLook?: import('./closingLooks').ClosingLook;
   /** The headline is drawn with every mark as written (the marker style's trim of a trailing full stop is not applied). */

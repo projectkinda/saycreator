@@ -687,7 +687,8 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
         d.y = v === 0 ? panelY + 24 + Math.max(0, Math.round((panelH - room - th) / 2)) : panelY + 40 + Math.max(0, Math.round((panelH - room - th) / 2));
         texts(d);
       });
-      return mk(d, { noBalance: true, type: 'content', fitAs: 'statement-card', slide: withAccent({ type: 'content', headline: head, body: line }, head, f, st) });
+      // Round AW part 2b: the photo runs to the top edge (caption panel below): the page counter goes down to the footer, on the panel
+      return { ...mk(d, { noBalance: true, type: 'content', fitAs: 'statement-card', slide: withAccent({ type: 'content', headline: head, body: line }, head, f, st) }), ...(v === 0 && parseRef(img)?.photo ? { counterDown: true } : {}) };
     },
   },
   // split-half -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1119,7 +1120,8 @@ export const PHOTO_BLEED_LAYOUTS: LayoutDef[] = [
         d.y = band + BLEED_GAP;
         textsAt(ts)(d);
       });
-      return { ...mk(d, { noBalance: true, type: slideType(d), fitAs: 'headline-body-image', slide: rowsSlide(d, head) }), ...(refuse ? { refuse } : {}) };
+      // Round AW part 2b: the photo reaches the top edge: the page counter goes down to the footer, never on the photo
+      return { ...mk(d, { noBalance: true, type: slideType(d), fitAs: 'headline-body-image', slide: rowsSlide(d, head) }), ...(refuse ? { refuse } : {}), ...(photo ? { counterDown: true } : {}) };
     },
   },
 ];

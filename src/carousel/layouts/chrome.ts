@@ -68,6 +68,33 @@ export function chromeFor(o: { handle: string; name?: string; index: number; tot
   return out;
 }
 
+/** Round AW part 2b: a page counter item ("6 / 8", or a style's page index "06"). */
+export const isPageCounter = (c: Recurring, deco?: Deco): boolean => !c.shape && (/^\d+ \/ \d+$/.test(c.text.trim()) || (!!deco?.pageIndex && /^\d{2}$/.test(c.text.trim())));
+/**
+ * Round AW part 2b: on a slide whose photo reaches the top edge (a band with the words below it), the page counter goes down to the footer, on the slide's own ground, so it is never on
+ * the photo: the left of the footer when it is free, else the right, else the middle (a website line there is left out for this slide, the least important item). The other chrome
+ * stays where the style puts it. `fits(text, size)` measures a text's width.
+ */
+export function counterToFooter(rec: Recurring[], deco: Deco | undefined, width: (text: string, size: number) => number): Recurring[] {
+  const counter = rec.find((c) => isPageCounter(c, deco) && c.y < 675);
+  if (!counter) return rec;
+  const rest = rec.filter((c) => c !== counter);
+  const foot = rest.filter((c) => !c.shape && c.y > 1200);
+  const box = (c: Recurring) => { const w = width(c.text, c.size); const x0 = c.anchor === 'end' ? c.x - w : c.anchor === 'middle' ? c.x - w / 2 : c.x; return [x0, x0 + w]; };
+  const free = (x0: number, x1: number, items: Recurring[]) => items.every((c) => { const [a, b] = box(c); return x1 + GAP <= a || x0 >= b + GAP; });
+  const w = width(counter.text, counter.size);
+  const left = { ...counter, x: 48, y: 1288, anchor: 'start' as const };
+  const right = { ...counter, x: 1032, y: 1288, anchor: 'end' as const };
+  const mid = { ...counter, x: 540, y: 1288, anchor: 'middle' as const };
+  if (free(48, 48 + w, foot)) return [...rest, left];
+  if (free(1032 - w, 1032, foot)) return [...rest, right];
+  // the middle: a website line there gives way (the brand footer already leaves it out when it crowds)
+  const noMid = foot.filter((c) => c.anchor !== 'middle');
+  const rest2 = rest.filter((c) => !(c.y > 1200 && c.anchor === 'middle' && !c.shape));
+  if (free(540 - w / 2, 540 + w / 2, noMid)) return [...rest2, mid];
+  return rec;
+}
+
 /** The avatar picture (an optional data: URL or image link), clipped to the avatar circle and drawn over the placeholder. */
 export const avatarMarkup = (url: string): string =>
   `<defs><clipPath id="avatarclip"><circle cx="84" cy="96" r="36"/></clipPath></defs><image href="${url.replace(/"/g, '&quot;')}" x="48" y="60" width="72" height="72" clip-path="url(#avatarclip)" preserveAspectRatio="xMidYMid slice"/>`;
