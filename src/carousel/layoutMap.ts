@@ -3,7 +3,7 @@ import type { Look } from './designed';
 import { LAYOUT_IDS, layoutDef, validateSlideContent, type Fields, type LayoutId } from './layouts';
 import { IMAGE_LAYOUT_IDS, fittingPictures, hasEnoughPictures, imageSlotsOf, imagesNeeded, isImageKey, type PicInfo } from './layouts/images';
 import type { SlideSpec } from './designLibrary';
-import { fieldSubject, plainProblem } from './plainWords';
+import { cutLine, fieldSubject, plainProblem } from './plainWords';
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
@@ -235,7 +235,6 @@ export function nearOptions(spec: SlideSpec, look: Look): LayoutOption[] {
 }
 // Round AL part 1: what a layout needs, in plain words (no field ids)
 const CANON_WORDS: Record<string, string> = { head: 'a headline', kicker: 'a small line above the headline', sub: 'a line below the headline', body: 'a paragraph', number: 'a number', label: 'a short label', bar: 'a value for the bar', quote: 'a quote', author: 'an author', button: 'a button', items: 'a list', lines: 'a line for each card', numbers: 'numbers', labels: 'labels for the items' };
-const clipText = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
 /**
  * Round AM part 4: what each layout that only takes text written for it is made for, in plain words (it was "Works only with text written for it." for all of them). By purpose
  * (layoutPurpose.ts): Compare, Do and do not, Feature slider, Call to action (two buttons, contact details, with a portrait), Headline and paragraph (text on a card, longer text),
@@ -353,7 +352,7 @@ export function layoutRefusals(spec: SlideSpec, look: Look): Record<string, stri
     const core = (layoutDef(spec.layout)?.fields ?? []).filter((x) => x.required).flatMap((x) => (Array.isArray(own[x.name]) ? (own[x.name] as string[]) : [String(own[x.name] ?? '')])).map((x) => x.trim()).filter(Boolean);
     const shown = flat(f);
     const lost = core.find((t) => !shown.some((u) => u === t || u.includes(t)));
-    out[id] = lost ? (/^\d{1,3}$/.test(lost) ? `Has no place for the number ${lost}.` : `Would leave out "${clipText(lost, 28)}".`) : 'This slide\'s text does not fit this layout.';
+    out[id] = lost ? (/^\d{1,3}$/.test(lost) ? `Has no place for the number ${lost}.` : `Would leave out "${cutLine(lost)}".`) : 'This slide\'s text does not fit this layout.';
   }
   return out;
 }
