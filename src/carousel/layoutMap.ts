@@ -64,7 +64,7 @@ export function toCanon(layout: string, f: Fields): Canon {
     case 'bullet-list': return { ...c, head: txt(f, 'title'), items: lst(f, 'items') };
     case 'pill-stagger': return { ...c, head: txt(f, 'headline'), sub: txt(f, 'subline'), items: lst(f, 'items') };
     case 'headline-card': return { ...c, head: txt(f, 'headline'), sub: txt(f, 'subline'), body: txt(f, 'card'), own: { layout, fields: f } };
-    case 'headline-body-image': return { ...c, head: txt(f, 'headline'), body: txt(f, 'body') };
+    case 'headline-body-image': case 'photo-top-bleed': return { ...c, head: txt(f, 'headline'), body: txt(f, 'body') };
     case 'image-row': return { ...c, head: txt(f, 'headline'), body: txt(f, 'paragraph'), sub: txt(f, 'subline') };
     case 'thumb-rows': case 'list-under-band': case 'list-beside-picture': return { ...c, head: txt(f, 'title'), items: lst(f, 'items') };
     case 'cover-art': return { ...c, head: txt(f, 'headline'), sub: txt(f, 'subtitle') };
@@ -116,7 +116,7 @@ export function fromCanon(layout: string, c: Canon, hasPhoto: boolean, images?: 
     case 'numbered-stagger': if (c.items.length < 2 || c.items.length > 3) return null; put(o, 'title', head); put(o, 'items', c.items); break;
     case 'bullet-list': put(o, 'title', head); put(o, 'items', c.items); break;
     case 'pill-stagger': put(o, 'headline', head); put(o, 'subline', c.sub); put(o, 'items', c.items); break;
-    case 'headline-body-image': if (!(c.body || c.sub)) return null; put(o, 'headline', head); put(o, 'body', c.body || c.sub); break;
+    case 'headline-body-image': case 'photo-top-bleed': if (!(c.body || c.sub)) return null; put(o, 'headline', head); put(o, 'body', c.body || c.sub); break;
     case 'image-row': if (!(c.body || c.sub)) return null; put(o, 'headline', head); put(o, 'paragraph', c.body || c.sub); if (c.body && c.sub) put(o, 'subline', c.sub); break;
     case 'thumb-rows': if (c.items.length < 3 || c.items.length > 4) return null; put(o, 'title', head); put(o, 'items', c.items); break;
     case 'list-under-band': case 'list-beside-picture': if (c.items.length < 2 || c.items.length > 5 || !head || c.body || c.sub) return null; put(o, 'title', head); put(o, 'items', c.items); break;
@@ -182,6 +182,14 @@ export function addedNumber(spec: SlideSpec, opt: LayoutOption): string {
   if ((spec.layout !== 'listicle-numeral' && spec.layout !== 'step-numeral') || !/^\d{1,2}$/.test(n)) return '';
   return flat(opt.fields).some((t) => t.startsWith(`${n}. `)) ? n : '';
 }
+/** Round AW: layouts with the very same fields (headline, body, num): a move between them keeps every field as it is, the item's number too. */
+const TWINS = [['headline-body-image', 'photo-top-bleed']];
+function twinFields(from: string, to: string, own: Fields, look: Look): Fields | null {
+  if (!TWINS.some((t) => t.includes(from) && t.includes(to))) return null;
+  if ((IMAGE_LAYOUT_IDS as readonly string[]).includes(to) && (look.images ? !hasEnoughPictures(to, look.images) : !look.hasPhoto)) return null;
+  const f = Object.fromEntries(Object.entries(own).filter(([k]) => !isImageKey(k))) as Fields;
+  return String(f.body ?? '').trim() ? f : null;
+}
 /**
  * `joinStat`: a stat slide (number + label) may become a headline "10 seconds to flip it" (used by the flavour pass). `picker`: the layout picker's list, with the moves of pickerCanon.
  */
@@ -194,7 +202,7 @@ export function layoutOptionsFor(spec: SlideSpec, look: Look, o: { joinStat?: bo
   const out: LayoutOption[] = [{ layout: spec.layout as LayoutId, fields: own, dropped: [], droppedCore: [], current: true }];
   for (const id of LAYOUT_IDS) {
     if (id === spec.layout) continue;
-    const f = fromCanon(id, o.picker ? pickerCanon(spec.layout, own, c, id) : c, !!look.hasPhoto, look.images);
+    const f = twinFields(spec.layout, id, own, look) ?? fromCanon(id, o.picker ? pickerCanon(spec.layout, own, c, id) : c, !!look.hasPhoto, look.images);
     if (!f || !validateSlideContent(id, f).ok) continue;
     const shown = flat(f);
     const lost = (t: string) => !shown.some((u) => u === t || u.includes(t));

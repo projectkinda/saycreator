@@ -9,7 +9,7 @@ export type LayoutId =
   | 'cover-centred' | 'cover-index' | 'cover-block' | 'cover-sticker' | 'cover-word' | 'cover-ruled'
   | 'photo-full-caption' | 'split-half' | 'title-over-photo' | 'twin-photos' | 'photo-grid' | 'phone-frame'
   | 'headline-body-image' | 'image-row' | 'thumb-rows' | 'cover-art' | 'photo-cover' | 'portrait-closing' | 'art-side-text' | 'do-dont'
-  | 'list-under-band' | 'list-beside-picture' | 'photo-card'
+  | 'list-under-band' | 'list-beside-picture' | 'photo-card' | 'photo-top-bleed'
   | 'photo-full' | 'photo-pair' | 'photo-quad';
 
 export type ContentShape =

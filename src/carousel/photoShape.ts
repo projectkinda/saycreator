@@ -19,7 +19,7 @@ export const SHAPE_WHOLE_WEIGHT = 0.85;
 /** Two layouts within this share of each other are a tie (the writer's choice wins, then the layout the deck uses least). */
 export const SHAPE_TIE = 0.03;
 /** The picture layouts a photo slide may move to (each takes one picture). The list is only where to look: the measurement decides. */
-export const SHAPE_TARGETS = ['split-half', 'title-over-photo', 'headline-body-image', 'photo-full-caption', 'list-under-band', 'list-beside-picture', 'photo-cover', 'cover-art', 'art-side-text'];
+export const SHAPE_TARGETS = ['split-half', 'title-over-photo', 'headline-body-image', 'photo-full-caption', 'list-under-band', 'list-beside-picture', 'photo-cover', 'cover-art', 'art-side-text', 'photo-top-bleed'];
 /** A photo drawn whole that still covers 55% of its slot moves only to a layout that fills its slot with it at least this much larger. */
 export const SHAPE_BIGGER = 1.15;
 /** Round N part 4: a screenshot this narrow (width / height) is a tall screenshot (a phone screen). */

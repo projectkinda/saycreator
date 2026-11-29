@@ -36,6 +36,7 @@ import { isTallShot, photoFitOf, shapePass, tallShotTooSmall, type ShapeRow } fr
 import { goodHome, rescuePass, type RescueRow } from './pictureRescue';
 import { cutSentencesOf, fieldTexts, withField } from './sentenceRestore';
 import { cutLine } from './plainWords';
+import { BLEED_LAYOUT, BLEED_WHY, bleedPhotoRefusal } from './photoTopBleed';
 import { photoVarietyRule, varietyPass, type VarietyRow } from './photoVariety';
 import { isPhotoOnly } from './layouts/photoOnly';
 import { addPhotoSlides, SLIDES_MAX, type PhotoSlideAdded } from './photoSlides';
@@ -408,6 +409,7 @@ const GOOD_FOR: Record<LayoutId, string> = {
   'list-under-band': 'a title and 2 to 5 short items under a supplied picture band (not offered to the writer: the picker and the picture pass use it)',
   'list-beside-picture': 'a title and 2 to 5 short items beside a supplied tall picture (not offered to the writer: the picker and the picture pass use it)',
   'photo-card': 'a portrait or square photo edge to edge with the headline and a line on a card at the bottom or the top (not offered to the writer: the picker and the variety rule use it)',
+  'photo-top-bleed': 'a landscape, square or 4:5 photo out to the top and side edges over 55-60% of the slide, the headline and a line below it (not offered to the writer: the picker and the code use it)',
   'cover-art': 'a hook with one big supplied picture (round or wide)',
   'photo-cover': 'a hook, an intro line and one wide supplied photo',
   'portrait-closing': 'a closing with a supplied portrait of a person: a band title, a heading, paragraphs and a link',
@@ -435,7 +437,7 @@ const FIELD_NOTE: Record<string, string> = {
   callouts: 'exactly 3',
 };
 /** Layouts only the code uses (the picture pass and the picker): the writer's menu and notes never list them, so the writer prompt is unchanged. */
-export const WRITER_HIDDEN: readonly string[] = ['list-under-band', 'list-beside-picture', 'photo-card'];
+export const WRITER_HIDDEN: readonly string[] = ['list-under-band', 'list-beside-picture', 'photo-card', 'photo-top-bleed'];
 /** The six picture layouts of Round 9, as the writer is told about them (count and shape only). */
 const NEW_PICTURE_NOTES: [string, string][] = [
   ['photo-full-caption', '1 picture of any shape, 65% of the slide with a caption panel'],
@@ -1685,7 +1687,7 @@ export async function applyPhotoShape(specs0: SlideSpec[], look: Look, style: La
     if (slideProblems(sp, look, ctx).length) return null;
     const rc = deckRotation(deck, look, style).cuts[i];
     const d = await drawOne(sp, v, style, { handle, index: i, total: deck.length, cut: rc.cut, invert: rc.invert, density: sp.density ?? 'normal', ground: rc.ground });
-    if (!d.built || d.problems.length) return null;
+    if (!d.built || d.problems.length || (await bleedRefusalOf(sp, d, look))) return null;
     // Round AG: a photo the drawing filled past the 25% budget (Round U, AF) is measured as filling its slot, with that cut
     const fills = d.built.fills ?? [];
     return (d.built.images ?? []).map((p) => { const f = fills.find((x) => x.fill && x.picture === parseRef(p.src)?.id); return f ? { ...p, filledCut: f.cut } : p; });
@@ -1703,7 +1705,7 @@ export async function applyPictureRescue(specs0: SlideSpec[], look: Look, style:
     if (slideProblems(sp, look, ctx).length) return null;
     const rc = deckRotation(deck, look, style).cuts[i];
     const d = await drawOne(sp, v, style, { handle, index: i, total: deck.length, cut: rc.cut, invert: rc.invert, density: sp.density ?? 'normal', ground: rc.ground });
-    return d.built && !d.problems.length ? d.built.images ?? [] : null;
+    return d.built && !d.problems.length && !(await bleedRefusalOf(sp, d, look)) ? d.built.images ?? [] : null;
   }, (deck) => deckRotation(deck, look, style));
   return { specs: specs0.map((s, k) => (rs.moved.includes(k) ? rs.specs[k] : s)), swaps: rs.swaps, rows: rs.rows };
 }
@@ -1718,10 +1720,30 @@ export async function applyPhotoVariety(specs0: SlideSpec[], look: Look, style: 
     if (slideProblems(sp, look, ctx).length) return null;
     const rc = deckRotation(deck, look, style).cuts[i];
     const d = await drawOne(sp, v, style, { handle, index: i, total: deck.length, cut: rc.cut, invert: rc.invert, density: sp.density ?? 'normal', ground: rc.ground });
-    return d.built && !d.problems.length ? d.built : null;
+    return d.built && !d.problems.length && !(await bleedRefusalOf(sp, d, look)) ? d.built : null;
   }, (deck) => deckRotation(deck, look, style));
   const moved = new Set(vp.swaps.map((w) => w.slide - 1));
   return { specs: specs0.map((s, k) => (moved.has(k) ? vp.specs[k] : s)), swaps: vp.swaps, rows: vp.rows };
+}
+/**
+ * Round AW part 2: why photo-top-bleed cannot show this slide's photo (a plain sentence), or null: the photo rules (photoTopBleed.ts) on the slide as drawn, then the page chrome on the photo,
+ * which Round V's repair (a plate at 0.3, 0.45, 0.6, the other ink, that ink on a plate) must bring to 4.5:1.
+ */
+export async function bleedRefusal(d: Drawn, src: string, p?: { width: number; height: number; content?: string }): Promise<string | null> {
+  if (!d.built) return null;
+  const why = await bleedPhotoRefusal(d.built, src, p);
+  if (why) return why;
+  const st = await settlePhotoContrast([d], [BLEED_LAYOUT]);
+  const row = st.rows[0];
+  if (row?.roles.some((r) => r.role === 'recurring' && !r.pass)) return BLEED_WHY.contrast;
+  return null;
+}
+/** Round AW part 2: the refusal for a slide the CODE draws in photo-top-bleed (a layout the person picked is theirs and is not asked again). */
+async function bleedRefusalOf(sp: SlideSpec, d: Drawn, look: Look): Promise<string | null> {
+  if (sp.layout !== BLEED_LAYOUT || sp.pin?.layout || !d.built) return null;
+  const src = String(sp.fields.image ?? '');
+  const id = parseRef(src)?.id;
+  return bleedRefusal(d, src, (look.images ?? []).find((q) => q.id === id) as PicInfo | undefined);
 }
 /** Round AW: one sentence the writer cut short (its trailing clause dropped) and what the code did: put back in place, put back with the slide moved to `to`, or kept shortened. */
 export interface RestoreRow { slide: number; sentence: string; shown: string; result: 'restored' | 'moved' | 'kept'; layout: string; to?: string }
@@ -1762,7 +1784,7 @@ export async function applySentenceRestore(specs0: SlideSpec[], look: Look, styl
     if (slideProblems(sp, look, ctx).length) return null;
     const rc = rot.cuts[i];
     const d = await drawOne(sp, rot.variants[i], style, { handle, index: i, total: deck.length, cut: rc.cut, invert: rc.invert, density: sp.density ?? 'normal', ground: rc.ground });
-    if (!d.built || d.problems.length || underMinimum(d.built.layers as unknown[])) return null;
+    if (!d.built || d.problems.length || underMinimum(d.built.layers as unknown[]) || (await bleedRefusalOf(sp, d, look))) return null;
     return { built: d.built, placed: sp };
   };
   const tried = new Set<string>();

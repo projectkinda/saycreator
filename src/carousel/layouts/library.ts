@@ -4,7 +4,7 @@
 import { measureWidth } from '../../image-engine/draw/text';
 import { measure, lineTexts, nearestWeight, Draw, CARD_PAD, S, setScale, accentInk, checkIcon, segmentBar, solidBar, sliderGraphic, toggleGraphic, arrow, quoteMark, questionMark } from './draw';
 import { readingOrder } from '../designed';
-import { IMAGE_LAYOUTS, PHOTO_CARD_LAYOUTS } from './images';
+import { IMAGE_LAYOUTS, PHOTO_BLEED_LAYOUTS, PHOTO_CARD_LAYOUTS } from './images';
 import { MORE_LAYOUTS } from './more';
 import { COVER_LAYOUTS } from './covers';
 import { PHOTO_ONLY_LAYOUTS } from './photoOnly';
@@ -875,7 +875,7 @@ const BASE_LIST: LayoutDef[] = [
 ];
 
 // Round AR: photo-card is LAST, so no fallback or replacement that takes the first layout that fits starts choosing it
-const LAYOUT_LIST: LayoutDef[] = [...BASE_LIST, ...MORE_LAYOUTS, ...IMAGE_LAYOUTS, ...COVER_LAYOUTS, ...PHOTO_CARD_LAYOUTS];
+const LAYOUT_LIST: LayoutDef[] = [...BASE_LIST, ...MORE_LAYOUTS, ...IMAGE_LAYOUTS, ...COVER_LAYOUTS, ...PHOTO_CARD_LAYOUTS, ...PHOTO_BLEED_LAYOUTS];
 // Round R: the picture-only layouts are drawn like any other (layoutDef finds them) but are not in LAYOUT_IDS: the writer, the gallery and the layout checks never offer them (they carry no text).
 export const LAYOUTS_BY_ID = Object.fromEntries([...LAYOUT_LIST, ...PHOTO_ONLY_LAYOUTS].map((l) => [l.id, l])) as Record<LayoutId, LayoutDef>;
 export const LAYOUT_IDS = LAYOUT_LIST.map((l) => l.id) as LayoutId[];
@@ -886,6 +886,6 @@ export type { Slot };
 const ALL: Cut[] = ['plain', 'edge-h', 'edge-v', 'angle', 'curve'];
 const HERO: Cut[] = ['plain', 'edge-h', 'angle', 'curve'];
 const NOSIDE: Cut[] = ['plain', 'edge-h', 'angle', 'curve'];
-const CUTS: Partial<Record<LayoutId, Cut[]>> = { checklist: NOSIDE, statement: HERO, 'lead-statement': HERO, 'big-question': HERO, 'split-text': HERO, 'cta-button': HERO, stepper: NOSIDE, 'step-numeral': NOSIDE, comparison: NOSIDE, 'listicle-numeral': NOSIDE, 'stat-grid': NOSIDE, spotlight: NOSIDE, 'card-grid': NOSIDE, timeline: NOSIDE, 'photo-led': ['plain'], 'photo-card': ['plain'], prose: ['plain'], 'statement-stacked': ['plain'], 'statement-card': ['plain'], 'statement-pill': ['plain'], 'statement-question': ['plain'], 'contact-closing': ['plain'], 'cta-pair': ['plain'], 'numbered-stagger': ['plain'], 'bullet-list': ['plain'], 'pill-stagger': ['plain'], 'headline-card': ['plain'], 'headline-body-image': ['plain'], 'image-row': ['plain'], 'thumb-rows': ['plain'], 'cover-art': ['plain'], 'photo-cover': ['plain'], 'portrait-closing': ['plain'], 'art-side-text': ['plain'], 'do-dont': ['plain'] };
+const CUTS: Partial<Record<LayoutId, Cut[]>> = { checklist: NOSIDE, statement: HERO, 'lead-statement': HERO, 'big-question': HERO, 'split-text': HERO, 'cta-button': HERO, stepper: NOSIDE, 'step-numeral': NOSIDE, comparison: NOSIDE, 'listicle-numeral': NOSIDE, 'stat-grid': NOSIDE, spotlight: NOSIDE, 'card-grid': NOSIDE, timeline: NOSIDE, 'photo-led': ['plain'], 'photo-card': ['plain'], 'photo-top-bleed': ['plain'], prose: ['plain'], 'statement-stacked': ['plain'], 'statement-card': ['plain'], 'statement-pill': ['plain'], 'statement-question': ['plain'], 'contact-closing': ['plain'], 'cta-pair': ['plain'], 'numbered-stagger': ['plain'], 'bullet-list': ['plain'], 'pill-stagger': ['plain'], 'headline-card': ['plain'], 'headline-body-image': ['plain'], 'image-row': ['plain'], 'thumb-rows': ['plain'], 'cover-art': ['plain'], 'photo-cover': ['plain'], 'portrait-closing': ['plain'], 'art-side-text': ['plain'], 'do-dont': ['plain'] };
 LAYOUT_LIST.forEach((l) => (l.cuts = CUTS[l.id] ?? ALL));
 export const cutsOf = (id: string): Cut[] => layoutDef(id)?.cuts ?? ['plain'];

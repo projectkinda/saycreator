@@ -9,12 +9,13 @@ import { chromeBoxes } from './chromeAvoid';
 import { arr, layoutDef, mk, place, str, withAccent } from './library';
 import type { Cx, ImageSlotDef, LayoutDef, LayoutStyle, Orientation, Plan, PlanImage } from './types';
 import { FILL_BUDGET } from './fillSlide';
+import { fieldBottomOf } from './proseLead';
 
 /** The field names that hold a picture (not text: they are left out of every text budget, comparison and word list). */
 export const IMAGE_KEYS = ['image', 'image2', 'image3', 'image4'] as const;
 export const isImageKey = (k: string) => (IMAGE_KEYS as readonly string[]).includes(k);
 /** The layouts that draw a picture when the slide has one (the writer is offered them only for a deck with a picture). */
-export const IMAGE_LAYOUT_IDS = ['headline-body-image', 'image-row', 'thumb-rows', 'cover-art', 'photo-cover', 'portrait-closing', 'art-side-text', 'do-dont', 'photo-full-caption', 'split-half', 'title-over-photo', 'twin-photos', 'photo-grid', 'phone-frame', 'list-under-band', 'list-beside-picture', 'photo-card'] as const;
+export const IMAGE_LAYOUT_IDS = ['headline-body-image', 'image-row', 'thumb-rows', 'cover-art', 'photo-cover', 'portrait-closing', 'art-side-text', 'do-dont', 'photo-full-caption', 'split-half', 'title-over-photo', 'twin-photos', 'photo-grid', 'phone-frame', 'list-under-band', 'list-beside-picture', 'photo-card', 'photo-top-bleed'] as const;
 const DATA_IMAGE = /^data:image\/(?:png|jpe?g|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+(?:#[\w.=&-]*)?$/;
 const PICTURE_REF = /^picture:[A-Za-z0-9_-]{1,40}(?:#[\w.=&-]*)?$/;
 /**
@@ -1066,6 +1067,60 @@ export const PHOTO_CARD_LAYOUTS: LayoutDef[] = [
     },
   },
 ];
+/** Round AW: photo-top-bleed's photo band, from the slide's top edge: at its tallest 60% of the slide (810 px), at its shortest 55% (743 px); the other look is always the shortest. */
+export const BLEED_BAND_MAX = 810;
+export const BLEED_BAND_MIN = 743;
+/** Round AW: the gap between the photo and the headline. */
+const BLEED_GAP = 40;
+/** Round AW: the headline sizes photo-top-bleed tries (76 first, never under 56). */
+const BLEED_TITLE = [76, 72, 68, 64, 60, 56];
+/** Round AW: the plain reason when the words do not fit under the photo. */
+export const BLEED_TOO_LONG = 'The words are too long for this layout: under the photo they would run past the bottom of the text area.';
+export const PHOTO_BLEED_LAYOUTS: LayoutDef[] = [
+  {
+    // Round AW: the photo covers the top of the slide edge to edge (the top and both sides, no band of ground above it) down to 55-60% of the slide; the page chrome sits on the photo
+    // (its contrast is repaired as on the other edge-to-edge photos, Round V); the headline and the text sit below, inside the margins. The same words as headline-body-image. Code-chosen and
+    // the person's pick in the picker: hidden from the writer (WRITER_HIDDEN). Only the person's own photos run to the edges: a stand-in or a screenshot is drawn in a band under the chrome.
+    id: 'photo-top-bleed', label: 'Photo to the top edge', shapes: ['photo', 'explainer'], variants: ['taller photo', 'more room for the words'],
+    fields: [{ name: 'headline', required: true, max: 60 }, { name: 'body', required: true, max: 140 }, { name: 'num', required: false, max: 1, percent: true, note: 'a number 1-9: the headline reads "1. Headline"' }, IMG('image', 'one landscape, square or 4:5 photo, out to the top and side edges (never a screenshot)')],
+    samples: {
+      normal: { headline: 'Chase the last light', body: 'At sunset the narrow street frames the river and the hills across it.' },
+      long: { headline: 'Chase the last light in Porto before it goes', body: 'At sunset the narrow street frames the river and the hills across it. Walk down to the water slowly and let the evening do the work.' },
+      short: { headline: 'Look up', body: 'Details beat landmarks.' },
+    },
+    plan(f, v, st, cx) {
+      const img = imageOf(f.image);
+      const num = str(f, 'num');
+      const head = num ? `${num}. ${str(f, 'headline')}` : str(f, 'headline');
+      const body = str(f, 'body');
+      // no picture: the text-only form is a prose page (as headline-body-image)
+      if (!img) return layoutDef('prose')!.plan({ heading: str(f, 'headline'), ...(num ? { num } : {}), p1: body }, v, st, cx);
+      const ref = parseRef(img);
+      const photo = !!ref?.photo;
+      const ZONE_TOP = zoneTopOf(st);
+      const bottom = fieldBottomOf(cx);
+      const textsAt = (ts: number) => (t: Draw) => {
+        t.text('title', head, { size: ts, max: ts, weight: 800, font: 'h', lines: 3, min: 56, lh: 1.02, gap: body ? 24 : 0 });
+        if (body) t.text('body', body, { size: 44, max: 48, lines: 4, min: 44, lh: 1.3 });
+      };
+      let refuse: string | undefined;
+      const d = place(st, cx, 'top', (d) => {
+        // the largest headline whose words fit under the band at its shortest; then the band as tall as the words leave (the other look: the shortest)
+        const fits = (ts: number, band: number) => band + BLEED_GAP + heightOf(d, textsAt(ts)) <= bottom;
+        const want = v === 1 ? BLEED_BAND_MIN : BLEED_BAND_MAX;
+        const low = BLEED_BAND_MIN;
+        const ts = BLEED_TITLE.find((z) => fits(z, low)) ?? BLEED_TITLE[BLEED_TITLE.length - 1];
+        if (!fits(ts, low)) refuse = BLEED_TOO_LONG;
+        const band = Math.max(low, Math.min(want, bottom - BLEED_GAP - heightOf(d, textsAt(ts))));
+        // the plan's box is the picture zone under the chrome; the photo itself is drawn out to the top and side edges (Round V's bleed box), a stand-in or a screenshot in the box only
+        d.image(img, 0, ZONE_TOP, SLIDE_W, band - ZONE_TOP, { rx: 0, ...(photo ? { bleed: { x: 0, y: 0, w: SLIDE_W, h: band } } : {}) });
+        d.y = band + BLEED_GAP;
+        textsAt(ts)(d);
+      });
+      return { ...mk(d, { noBalance: true, type: slideType(d), fitAs: 'headline-body-image', slide: rowsSlide(d, head) }), ...(refuse ? { refuse } : {}) };
+    },
+  },
+];
 // The picture slots of each layout (from the geometry the plans use): how many, the shape of each (width / height) and which picture orientations crop well in it. A layout is drawn in its
 // picture form only when at least `min` pictures fit; otherwise the slide uses the layout's text-only form (never an empty box).
 const LAND: Orientation[] = ['landscape', 'square'];
@@ -1092,9 +1147,11 @@ const SLOTS: Record<string, { min: number; slots: (v: 0 | 1) => ImageSlotDef[] }
   'list-beside-picture': { min: 1, slots: () => [slot('image', 0.46, ['portrait'], 'portrait')] },
   // Round AR: the photo is the whole slide (4:5); a portrait or square photo crops within the budget, a landscape one would lose too much
   'photo-card': { min: 1, slots: () => [slot('image', 1080 / 1350, PORT, 'portrait')] },
+  // Round AW: the band out to the top and side edges (1080 x 810 at its tallest): landscape, square and 4:5 photos (a taller portrait is refused by the bleed check)
+  'photo-top-bleed': { min: 1, slots: () => [slot('image', 1080 / BLEED_BAND_MAX, ANY)] },
   'do-dont': { min: 2, slots: (v) => [slot('image', v === 0 ? 475 / 400 : 340 / 250, ANY), slot('image2', v === 0 ? 475 / 400 : 340 / 250, ANY)] },
 };
-[...IMAGE_LAYOUTS, ...PHOTO_CARD_LAYOUTS].forEach((l) => { const s = SLOTS[l.id]; l.imageSlots = s.slots; l.minImages = s.min; });
+[...IMAGE_LAYOUTS, ...PHOTO_CARD_LAYOUTS, ...PHOTO_BLEED_LAYOUTS].forEach((l) => { const s = SLOTS[l.id]; l.imageSlots = s.slots; l.minImages = s.min; });
 /** The picture slots of a layout in a variant (empty for a layout with none). */
 export const imageSlotsOf = (layout: string, variant: 0 | 1 = 0): ImageSlotDef[] => SLOTS[layout]?.slots(variant) ?? [];
 /** How many pictures a layout needs for its picture form (0 for a layout with no picture slots). */

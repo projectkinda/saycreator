@@ -19,7 +19,7 @@ import type { PicRef } from './images';
 import { coverLoss, photoPixels, PHOTO_CROP_BUDGET } from './pictureFit';
 
 /** The layouts where a photo may fill its slot past the 25% budget (their picture is the slide, edge to edge). photo-full is not here: its photo already fills its cell within the budget. */
-export const FILL_LAYOUTS = ['title-over-photo', 'photo-full-caption', 'cover-art'];
+export const FILL_LAYOUTS = ['title-over-photo', 'photo-full-caption', 'cover-art', 'photo-top-bleed'];
 /** Round AF: the layouts with a picture slot beside the words where a photo may fill its slot too (the same 40% budget), keeping the saliency box and every face inside. */
 export const SLOT_FILL_LAYOUTS = ['split-half', 'headline-body-image', 'art-side-text'];
 /** The most a cover crop may cut (width or height) to fill the slot. */
