@@ -8,7 +8,7 @@
 import type { Look } from './designed';
 import type { SlideSpec } from './designLibrary';
 import type { Built, Fields } from './layouts';
-import { pinnedPicture, usedIds, withoutImages } from './imagePlace';
+import { usedIds, withoutImages } from './imagePlace';
 import { fieldsFor, keepsText, type PictureSwap } from './picturePass';
 import { TEXT_OVER_PICTURE, hasEnoughPictures, imageSlotsOf, imagesNeeded, isScreenshot, type PicInfo } from './layouts/images';
 import { SHAPE_TARGETS, photoFitOf, type ShapeRotate } from './photoShape';
@@ -70,7 +70,8 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
     const pic = ids.length === 1 ? pics.find((p) => p.id === ids[0]) : undefined;
     const why0 = `the slide before already had the ${a}`;
     // never: the person's picture or layout, a screenshot, a slide with several photos (one photo moves; a group stays)
-    if (pinnedPicture(sp) || sp.pin?.layout || sp.pin?.look) { rows.push({ slide: i + 1, from: { layout: sp.layout, arrangement: a }, to: null, why: `${why0}; kept: you chose this slide's picture or layout` }); continue; }
+    // (only the PERSON's choices: a picture placed by the code, by its name or by the photo-shape step, may move to another look or layout; the picture itself stays)
+    if (sp.pin?.picture !== undefined || sp.pin?.layout || sp.pin?.look) { rows.push({ slide: i + 1, from: { layout: sp.layout, arrangement: a }, to: null, why: `${why0}; kept: you chose this slide's picture or layout` }); continue; }
     if (!pic || isScreenshot(pic)) { rows.push({ slide: i + 1, from: { layout: sp.layout, arrangement: a }, to: null, why: `${why0}; kept: ${!pic ? 'it shows several pictures' : 'a screenshot is never moved by this rule'}` }); continue; }
     const slotField = imageSlotsOf(sp.layout)[0]?.field ?? 'image';
     const ref = String(sp.fields[slotField] ?? sp.fields.image ?? '');

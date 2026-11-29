@@ -97,7 +97,9 @@ test('ARV3 the pass: the mirror look comes first; the person\'s picture or layou
     const pinned = await PV.varietyPass([spec(1), spec(2, { pin: { picture: 'p2' } })], look(), draw, rotate);
     const chosen = await PV.varietyPass([spec(1), spec(2, { pin: { layout: true } })], look(), draw, rotate);
     const shot = await PV.varietyPass([spec(1), spec(2)], look(true), draw, rotate);
-    return { mirror: mirror.rows, mirrorVariant: mirror.specs[1].pin?.variant, pinned: pinned.rows, chosen: chosen.rows, shot: shot.rows };
+    // a picture the CODE placed (by its name, or the photo-shape step) is not the person's choice: the slide may still change its look
+    const named = await PV.varietyPass([spec(1), spec(2, { named: 'p2', shaped: 'p2' })], look(), draw, rotate);
+    return { mirror: mirror.rows, mirrorVariant: mirror.specs[1].pin?.variant, pinned: pinned.rows, chosen: chosen.rows, shot: shot.rows, named: named.rows };
   });
   expect(r.mirror).toEqual([{ slide: 2, from: { layout: 'split-half', arrangement: 'photo left' }, to: { layout: 'split-half', arrangement: 'photo right' }, why: 'the slide before already had the photo left: now the photo right, every word kept' }]);
   expect(r.mirrorVariant).toBe(1);
@@ -106,6 +108,7 @@ test('ARV3 the pass: the mirror look comes first; the person\'s picture or layou
   expect(r.chosen[0].to).toBeNull();
   expect(r.shot[0].to).toBeNull();
   expect(r.shot[0].why).toMatch(/kept: a screenshot is never moved by this rule/);
+  expect(r.named[0].to).toEqual({ layout: 'split-half', arrangement: 'photo right' });
 });
 
 test('ARV4 the pass itself: the arrangement read from the picture boxes; with no good other look or layout the slide is kept and says why', async ({ page }) => {
