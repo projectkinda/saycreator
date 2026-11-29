@@ -171,6 +171,20 @@ function pickerCanon(from: string, own: Fields, c: Canon, to: string): Canon {
   }
   return c;
 }
+/** Round AX B: the layouts whose list number is a field of its own ("num"; the headline reads "1. Headline"). */
+export const NUM_FIELD_LAYOUTS = ['headline-body-image', 'photo-top-bleed'];
+/** The list number of a slide in such a layout ("1"), or ''. */
+const numOf = (from: string, own: Fields): string => (NUM_FIELD_LAYOUTS.includes(from) && /^\d{1,2}$/.test(txt(own, 'num')) ? txt(own, 'num') : '');
+/**
+ * Round AX B: a slide whose list number is in its own field ("num") moves to a layout without one (the deck passes and the picker alike) with the number in front of its headline,
+ * "1. Look up in Sintra", the form Round AI gives a numbered item: every word is kept. A layout with a number slot takes it there; a twin (the same fields) keeps the field.
+ */
+function numberFront(from: string, own: Fields, c: Canon, to: string): Canon {
+  const n = numOf(from, own);
+  if (!n || !c.head || NUM_FIELD_LAYOUTS.includes(to)) return c;
+  if (NUMBER_SLOT.includes(to)) return c.number ? c : { ...c, number: n };
+  return new RegExp(`^\\s*${n}(?:[.)]|\\s)`).test(c.head) ? c : { ...c, head: `${n}. ${c.head}` };
+}
 /**
  * Round AM: the number a picker move put in front of the headline ("1"), or '' (the move of pickerCanon: a numbered item on a layout with no number of its own). Reads the option,
  * never changes it.
@@ -178,6 +192,9 @@ function pickerCanon(from: string, own: Fields, c: Canon, to: string): Canon {
 export function addedNumber(spec: SlideSpec, opt: LayoutOption): string {
   if (opt.current || NUMBER_SLOT.includes(opt.layout)) return '';
   const own = Object.fromEntries(Object.entries(spec.fields).filter(([k]) => k !== 'accent')) as Fields;
+  // Round AX B: a number from the slide's own "num" field
+  const nf = numOf(spec.layout, own);
+  if (nf) return !NUM_FIELD_LAYOUTS.includes(opt.layout) && flat(opt.fields).some((t) => t.startsWith(`${nf}. `)) ? nf : '';
   const n = toCanon(spec.layout, own).number;
   if ((spec.layout !== 'listicle-numeral' && spec.layout !== 'step-numeral') || !/^\d{1,2}$/.test(n)) return '';
   return flat(opt.fields).some((t) => t.startsWith(`${n}. `)) ? n : '';
@@ -202,7 +219,7 @@ export function layoutOptionsFor(spec: SlideSpec, look: Look, o: { joinStat?: bo
   const out: LayoutOption[] = [{ layout: spec.layout as LayoutId, fields: own, dropped: [], droppedCore: [], current: true }];
   for (const id of LAYOUT_IDS) {
     if (id === spec.layout) continue;
-    const f = twinFields(spec.layout, id, own, look) ?? fromCanon(id, o.picker ? pickerCanon(spec.layout, own, c, id) : c, !!look.hasPhoto, look.images);
+    const f = twinFields(spec.layout, id, own, look) ?? fromCanon(id, numberFront(spec.layout, own, o.picker ? pickerCanon(spec.layout, own, c, id) : c, id), !!look.hasPhoto, look.images);
     if (!f || !validateSlideContent(id, f).ok) continue;
     const shown = flat(f);
     const lost = (t: string) => !shown.some((u) => u === t || u.includes(t));
@@ -230,7 +247,7 @@ export function nearOptions(spec: SlideSpec, look: Look): LayoutOption[] {
   const out: LayoutOption[] = [];
   for (const id of LAYOUT_IDS) {
     if (id === spec.layout || offered.has(id)) continue;
-    const f = fromCanon(id, pickerCanon(spec.layout, own, c, id), !!look.hasPhoto, look.images);
+    const f = fromCanon(id, numberFront(spec.layout, own, pickerCanon(spec.layout, own, c, id), id), !!look.hasPhoto, look.images);
     if (!f || !validateSlideContent(id, f).ok) continue;
     const shown = flat(f);
     const lost = (t: string) => !shown.some((u) => u === t || u.includes(t));

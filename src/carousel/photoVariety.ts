@@ -14,11 +14,14 @@ import { TEXT_OVER_PICTURE, hasEnoughPictures, imageSlotsOf, imagesNeeded, isScr
 import { SHAPE_TARGETS, photoFitOf, type ShapeRotate } from './photoShape';
 import { goodHome } from './pictureRescue';
 import { cardSidesOf, variantOfSide } from './photoCard';
+import { BLEED_LAYOUT, bleedPictureRefusal } from './photoTopBleed';
 
 /** Where a slide's photo sits, as drawn. */
 export type Arrangement = 'photo left' | 'photo right' | 'photo band at the top' | 'photo band at the bottom' | 'photo over the whole slide' | 'photo under a text card' | 'several photos' | 'small photo' | 'no photo';
 /** The layouts a slide may move to, in order: the existing one-picture layouts first (the photo-shape step's list), photo-card last. */
 export const VARIETY_TARGETS = [...SHAPE_TARGETS.filter((l) => l !== 'list-under-band' && l !== 'list-beside-picture'), 'photo-card'];
+/** Round AX B: the plain names of the two layouts a reason is given for. */
+const NAME: Record<string, string> = { 'photo-card': 'photo with a text card', 'photo-top-bleed': 'photo to the top edge' };
 /** Round AR: the rule is on (a switch for before/after comparisons; the app never turns it off). */
 export const photoVarietyRule = { on: true };
 /** Round AW: the deck-wide part of the rule is on (a switch for before/after comparisons; the app never turns it off). */
@@ -85,8 +88,12 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
    * The first move of slide `i` that `accept` takes (by the arrangement it gives): first the mirror look of its own layout, then another layout that keeps every word (the existing ones
    * first, photo-card last). A move is used only when the photo has a good home there and the deck's rotation gets no new repeat.
    */
-  const findMove = async (i: number, pic: PicInfo, ref: string, accept: (got: Arrangement) => boolean): Promise<{ spec: SlideSpec; arrangement: Arrangement } | null> => {
+  // Round AX B: `why` collects, for a slide that cannot move, why its moves to photo-card and photo-top-bleed (the other families) did not work, in plain words; `num` on a move is the
+  // list number the move put in front of the headline (the slide's "num" field, on a layout with no number field)
+  const findMove = async (i: number, pic: PicInfo, ref: string, accept: (got: Arrangement) => boolean, why?: string[]): Promise<{ spec: SlideSpec; arrangement: Arrangement; num?: string } | null> => {
     const sp = specs[i];
+    const say = (to: string, w: string) => { if (why && (to === 'photo-card' || to === BLEED_LAYOUT) && !why.some((x) => x.startsWith(NAME[to]))) why.push(`${NAME[to]}: ${w}`); };
+    const numOf = (f: Fields): string | undefined => { const n = String(sp.fields.num ?? '').trim(); return /^\d{1,2}$/.test(n) && !('num' in f) && String(f.headline ?? f.title ?? '').startsWith(`${n}. `) ? n : undefined; };
     const rot0 = rotate(specs);
     const tryOne = async (spec: SlideSpec, v: 0 | 1): Promise<{ spec: SlideSpec; arrangement: Arrangement } | null> => {
       const trial = specs.map((s, k) => (k === i ? spec : s));
@@ -113,15 +120,19 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
       if (to === sp.layout || imagesNeeded(to) !== 1 || imageSlotsOf(to).length !== 1) continue;
       if (TEXT_OVER_PICTURE.includes(to) && isScreenshot(pic)) continue;
       const f = fieldsFor(base, to, look1);
-      if (!f || !keepsText(base.fields, f)) continue;
+      if (!f || !keepsText(base.fields, f)) { say(to, 'its words do not all fit this layout'); continue; }
       const looks: (0 | 1)[] = [];
+      if (to === BLEED_LAYOUT) {
+        const no = bleedPictureRefusal(ref, pic);
+        if (no) { say(to, no.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase())); continue; }
+      }
       if (to === 'photo-card') {
         // the card goes on the side away from the subject; with the subject under it on both sides, photo-card is skipped
-        if (!hasEnoughPictures(to, [pic], 0)) continue;
+        if (!hasEnoughPictures(to, [pic], 0)) { say(to, 'a landscape photo does not fill its portrait slot'); continue; }
         const probe: SlideSpec = { ...sp, layout: to, fields: { ...withoutImages(f), image: ref } as Fields, density: undefined, variant: undefined, pictureUpgrade: undefined, shaped: pic.id, pin: { ...sp.pin, variant: 0 } };
         const b0 = await draw(probe, i, 0, specs.map((s, k) => (k === i ? probe : s)));
         const sides = await cardSidesOf(b0, ref);
-        if (!sides?.best) continue;
+        if (!sides?.best) { say(to, 'the card would cover the photo\'s subject at the top and at the bottom'); continue; }
         looks.push(variantOfSide(sides.best));
       } else looks.push(0, 1);
       for (const v of looks) {
@@ -129,13 +140,15 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
         const slot = imageSlotsOf(to, v)[0];
         const spec: SlideSpec = { ...sp, layout: to, fields: { ...withoutImages(f), [slot.field]: ref } as Fields, density: undefined, variant: undefined, pictureUpgrade: undefined, shaped: pic.id, pin: { ...sp.pin, variant: v } };
         const m = await tryOne(spec, v);
-        if (m) return m;
+        if (m) { const n = numOf(f); return n ? { ...m, num: n } : m; }
       }
+      say(to, 'it would not show this photo well here (too much of it cut, or a layout next to it the same)');
     }
     return null;
   };
-  const move = (i: number, from: Arrangement, pick: { spec: SlideSpec; arrangement: Arrangement }, why: string) => {
+  const move = (i: number, from: Arrangement, pick: { spec: SlideSpec; arrangement: Arrangement; num?: string }, why0: string) => {
     const sp = specs[i];
+    const why = pick.num ? `${why0} (its list number ${pick.num} is now in front of the headline)` : why0;
     specs = specs.map((s, k) => (k === i ? pick.spec : s));
     arr[i] = pick.arrangement;
     swaps.push({ slide: i + 1, from: sp.layout, to: pick.spec.layout, why });
@@ -166,20 +179,23 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
       const fam = FAMILIES.find((f) => count(f) > cap);
       if (!fam) break;
       const why0 = `${count(fam)} of the deck's ${photo.length} photo slides had the ${fam} (at most ${cap})`;
-      let best: { i: number; pick: { spec: SlideSpec; arrangement: Arrangement }; pairs: number } | null = null;
+      let best: { i: number; pick: { spec: SlideSpec; arrangement: Arrangement; num?: string }; pairs: number } | null = null;
+      // Round AX B: why each slide of the family could not move, in plain words (said when none of them can)
+      const because: string[] = [];
       for (const i of photo.filter((k) => familyOf(arr[k]) === fam && !tried.has(k))) {
         const m = movable(i);
-        if (typeof m === 'string') continue;
+        if (typeof m === 'string') { because.push(`slide ${i + 1}: ${m}`); continue; }
         const near = [arr[i - 1], arr[i + 1]].filter((x): x is Arrangement => x !== undefined && x !== 'no photo');
-        const pick = await findMove(i, m.pic, m.ref, (got) => { const g = familyOf(got); return !!g && g !== fam && count(g) + 1 <= cap && !near.includes(got); });
-        if (!pick) continue;
+        const why: string[] = [];
+        const pick = await findMove(i, m.pic, m.ref, (got) => { const g = familyOf(got); return !!g && g !== fam && count(g) + 1 <= cap && !near.includes(got); }, why);
+        if (!pick) { because.push(`slide ${i + 1}: ${why.length ? why.join('; ') : 'no other look or layout shows this photo well with every word kept'}`); continue; }
         const after = arr.map((a, k) => (k === i ? pick.arrangement : a));
         const pairs = photo.slice(1).filter((k, j) => familyOf(after[k]) === familyOf(after[photo[j]])).length;
         if (!best || pairs < best.pairs) best = { i, pick, pairs };
       }
       if (!best) {
         const k0 = photo.find((k) => familyOf(arr[k]) === fam)!;
-        rows.push({ slide: k0 + 1, from: { layout: specs[k0].layout, arrangement: arr[k0] }, to: null, why: `${why0}; kept: none of them can move to another arrangement with every word kept and its photo shown well` });
+        rows.push({ slide: k0 + 1, from: { layout: specs[k0].layout, arrangement: arr[k0] }, to: null, why: `${why0}; kept: none of them can move to another arrangement with every word kept and its photo shown well (${because.join('. ')})` });
         break;
       }
       tried.add(best.i);
