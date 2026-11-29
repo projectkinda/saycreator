@@ -874,8 +874,8 @@ const BASE_LIST: LayoutDef[] = [
   },
 ];
 
-// Round AR: photo-card is LAST, so no fallback or replacement that takes the first layout that fits starts choosing it
-const LAYOUT_LIST: LayoutDef[] = [...BASE_LIST, ...MORE_LAYOUTS, ...IMAGE_LAYOUTS, ...COVER_LAYOUTS, ...PHOTO_CARD_LAYOUTS, ...PHOTO_BLEED_LAYOUTS];
+// Round AR: photo-card is LAST, so no fallback or replacement that takes the first layout that fits starts choosing it (Round AW: photo-top-bleed, code-chosen too, just before it)
+const LAYOUT_LIST: LayoutDef[] = [...BASE_LIST, ...MORE_LAYOUTS, ...IMAGE_LAYOUTS, ...COVER_LAYOUTS, ...PHOTO_BLEED_LAYOUTS, ...PHOTO_CARD_LAYOUTS];
 // Round R: the picture-only layouts are drawn like any other (layoutDef finds them) but are not in LAYOUT_IDS: the writer, the gallery and the layout checks never offer them (they carry no text).
 export const LAYOUTS_BY_ID = Object.fromEntries([...LAYOUT_LIST, ...PHOTO_ONLY_LAYOUTS].map((l) => [l.id, l])) as Record<LayoutId, LayoutDef>;
 export const LAYOUT_IDS = LAYOUT_LIST.map((l) => l.id) as LayoutId[];
