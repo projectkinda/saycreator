@@ -29,7 +29,7 @@ import { svgToPng } from '../reference/faithful';
 import { cardSlides, previewDeck, PREVIEW_COUNT } from './stylePreview';
 import { choiceOf, pickPicture } from './picturePick';
 import { SlidePicker } from './SlidePicker';
-import { flavourLine, plainProblem, plainWords } from './plainWords';
+import { flavourLine, listNumbersIn, plainProblem, plainWords } from './plainWords';
 import { purposeLabel } from './layoutPurpose';
 import { drawGalleryTile, galleryModel, leftOutOf, redrawLibrarySlide, rewriteSlideText, scriptWithSlide, type PickChoice } from './designLibraryPick';
 import { flat as flatWords } from './layoutMap';
@@ -1558,7 +1558,7 @@ export default function CarouselPage() {
           // Round AM part 3: the words a layout switch left out stay with the slide (through text edits); one click switches back to the layout that shows them
           const spec = doc.designed?.library?.plan?.specs[i];
           const lines = spec ? leftOutOf(spec) : [];
-          return lines.length && spec?.left ? { lines, onBringBack: () => pickChoose(i, { layout: spec.left!.layout as LayoutId, reuse: true }) } : undefined;
+          return lines.length && spec?.left ? { lines, numbers: listNumbersIn(spec.left.fields), onBringBack: () => pickChoose(i, { layout: spec.left!.layout as LayoutId, reuse: true }) } : undefined;
         })()}
         devTools={devTools}
         onDownload={() => downloadOne(i)}

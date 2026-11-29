@@ -6,7 +6,7 @@
 import type { Layer } from '../image-engine/types';
 import type { DesignedSlide, Look } from './designed';
 import { cutsOf, layoutDef, LAYOUT_IDS, validateSlideContent, type Cut, type Fields, type LayoutId } from './layouts';
-import { clip, drawOne, scriptSlideOf, slideProblems, stubPack, isObj, type Drawn, type LibraryReport, type SlideSpec } from './designLibrary';
+import { drawOne, scriptSlideOf, slideProblems, stubPack, isObj, type Drawn, type LibraryReport, type SlideSpec } from './designLibrary';
 import { cleanPaste, validateScriptText } from './script';
 import { imageSlotsOf, isImageKey, type PicInfo } from './layouts/images';
 import { placeOne, unusedPictures, usedIds, withoutImages } from './imagePlace';
@@ -17,7 +17,7 @@ import type { WriteProvider } from './writer';
 
 // ----- moving the text between layouts: see layoutMap.ts -----
 import { accentsIn, addedNumber, flat, layoutOptions, layoutRefusals, nearOptions, type LayoutOption } from './layoutMap';
-import { BLOCK_LABEL, cutLine, plainVariant } from './plainWords';
+import { BLOCK_LABEL, listNumbersIn, mentionOf, plainVariant } from './plainWords';
 export { accentsIn, fromCanon, layoutOptions, layoutRefusals, toCanon, type LayoutOption } from './layoutMap';
 
 // ----- the picture of each option -----
@@ -71,7 +71,7 @@ export async function previewOptions(lib: LibraryReport, look: Look, handle: str
     const accents = accentsIn(spec.accents, o.fields);
     const d = await draw(o.layout, o.fields, accents, cur.variant, cur.cut, cur.invert, same ? cur.density : 'normal');
     if (!d.built) continue;
-    emit({ kind: 'layout', id: o.layout, label: layoutDef(o.layout)!.label, current: same, note: o.dropped.length ? `Leaves out: ${o.dropped.map((t) => '"' + clip(t, 30) + '"').join(', ')}` : undefined, choice: { layout: o.layout }, svg: d.built.svg });
+    emit({ kind: 'layout', id: o.layout, label: layoutDef(o.layout)!.label, current: same, note: o.dropped.length ? `Leaves out: ${o.dropped.map((t) => mentionOf(t, listNumbersIn(spec.fields))).join(', ')}` : undefined, choice: { layout: o.layout }, svg: d.built.svg });
   }
   const stay = (cut: Cut, invert: false | 'full' | 'tint', v: 0 | 1) => draw(spec.layout as LayoutId, spec.fields, spec.accents, v, cut, invert, cur.density).then((d) => ({ d }));
   for (const cut of cutsOf(spec.layout)) {
@@ -167,7 +167,7 @@ export function galleryModel(lib: LibraryReport, look: Look, handle: string, i: 
     if (number) change.number = number;
     if (o?.dropped.length) change.drops = o.dropped;
     if (pics?.fields) change.photoFrom = pics.from;
-    const badges = badgesOf(change);
+    const badges = badgesOf(change, listNumbersIn(src.fields));
     const reason = noPicture && !pics?.fields ? 'None of your pictures fits this layout\'s picture space.' : badges.length ? badges.join('. ') + '.' : undefined;
     const fit: GalleryEntry['fit'] = current ? 'clean' : noPicture && !pics?.fields ? 'off' : badges.length ? 'change' : 'clean';
     return { ...base, enabled: true, fit, reason, ...(near.has(id) && !current ? { near: true as const } : {}), ...(o?.dropped.length ? { drops: true } : {}), ...(noPicture ? { noPicture: true } : {}), ...(badges.length ? (current ? { badges } : { change, badges }) : {}) };
@@ -178,10 +178,10 @@ export function galleryModel(lib: LibraryReport, look: Look, handle: string, i: 
   return { entries, variant: cur.variant, cuts: cutsOf(spec.layout).map((c) => ({ id: c, label: CUT_LABELS[c] ?? c, current: c === cur.cut })), invert: cur.invert, signature };
 }
 /** Round AM: the plain words of a change, one line each. */
-function badgesOf(c: NonNullable<GalleryEntry['change']>): string[] {
+function badgesOf(c: NonNullable<GalleryEntry['change']>, numbers: string[] = []): string[] {
   const out: string[] = [];
   if (c.number) out.push(`Adds '${c.number}.' before the headline`);
-  if (c.drops?.length) out.push(`Leaves out: ${c.drops.map((t) => '"' + cutLine(t) + '"').join(', ')}`);
+  if (c.drops?.length) out.push(`Leaves out: ${c.drops.map((t) => mentionOf(t, numbers)).join(', ')}`);
   if (c.photoFrom?.length) out.push(c.photoFrom.length === 1 ? `Photo also used on slide ${c.photoFrom[0]}` : `Photos also used on slides ${c.photoFrom.slice(0, -1).join(', ')} and ${c.photoFrom[c.photoFrom.length - 1]}`);
   return out;
 }

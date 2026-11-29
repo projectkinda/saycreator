@@ -84,6 +84,13 @@ export function cutLine(t: string, max = 40): string {
   const cut = sp > 0 ? s.slice(0, sp) : s.split(' ')[0];
   return cut.replace(/[\s,;:.\-–—]+$/, '') + '…';
 }
+/** The number fields of a slide that hold a list item's number (numeral, step, num): their values, for listNumberOf. */
+export const listNumbersIn = (f: Record<string, unknown>): string[] => ['numeral', 'step', 'num'].map((k) => String(f[k] ?? '').trim()).filter((v) => /^\d{1,2}$/.test(v));
+/**
+ * Round AT: one left-out line in a short mention ("Leaves out: ...", the bring-back line): the item's number of a numbered list is said in words ("the list number 4"), any other
+ * line is quoted and cut by cutLine. `numbers`: the slide's list numbers (listNumbersIn).
+ */
+export const mentionOf = (t: string, numbers: string[] = []): string => (numbers.includes(t.trim()) ? `the list number ${t.trim()}` : '"' + cutLine(t) + '"');
 /** The field as the subject of a sentence: "The headline", "The small line" ... */
 export const fieldSubject = (layout: string, name: string): string => {
   const p = fieldPhrase(layout, name);

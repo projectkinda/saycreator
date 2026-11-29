@@ -20,7 +20,7 @@ import type { PhotoChoice } from './photoChoices';
 import type { PictureMeta } from './photoLibrary';
 import { SlotPanel, type OnSlotChange, type SlotView } from './PictureSlots';
 import { LibraryText, type OnTextCommit, type TextSpec } from './TextTab';
-import { cutLine } from './plainWords';
+import { mentionOf } from './plainWords';
 
 export interface SlideView {
   status: 'drawing' | 'ready' | 'error';
@@ -117,7 +117,7 @@ export function SlideCard({ index, count, slide, script, swaps, view, apply, onS
   /** Round AM part 4: the plain name of the slide's layout (a library slide), shown in the header in place of the script's slide kind ("Cover" for any statement). */
   layoutName?: string;
   /** Round AM part 3: the words a layout switch left out of this slide, kept with it, and the switch back to the layout that shows them (the person's edits kept). */
-  leftOut?: { lines: string[]; onBringBack: () => Promise<string> };
+  leftOut?: { lines: string[]; /** Round AT: the slide's list numbers, said in words ("the list number 4"). */ numbers?: string[]; onBringBack: () => Promise<string> };
   /** Library slides with pictures: the picture slots (tap one to replace, remove, move or zoom it). */
   pictureSlots?: SlotView[];
   onSlotChange?: OnSlotChange;
@@ -317,7 +317,7 @@ export function SlideCard({ index, count, slide, script, swaps, view, apply, onS
       </div>
       {leftOut && leftOut.lines.length > 0 && (
         <p className="small cr-left-out" data-testid="left-out">
-          <span>Left out of this layout: {leftOut.lines.map((t) => '"' + cutLine(t) + '"').join(', ')}</span>{' '}
+          <span>Left out of this layout: {leftOut.lines.map((t) => mentionOf(t, leftOut.numbers)).join(', ')}</span>{' '}
           <button type="button" className="btn btn-outline btn-sm" disabled={backBusy} data-testid="left-out-back" onClick={async () => { setBackBusy(true); setBackMsg(''); setBackMsg(await leftOut.onBringBack()); setBackBusy(false); }}>{backBusy ? 'Working…' : 'Bring it back'}</button>
         </p>
       )}
