@@ -622,3 +622,5 @@
 .cr-unused-tray { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .cr-unused-tray .cr-strip-item { min-width: 0; max-width: 100%; }
 .cr-unused-put { display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; text-overflow: ellipsis; }
+/* Round AT: the unused picture's column is wide enough for the whole "Put in a slot…" (it was cut to "Put in a slo…" in the 132 px thumbnail column at 390 px); the thumbnail keeps its size */
+.cr-unused-tray .cr-strip-item { flex: 0 0 176px; }
