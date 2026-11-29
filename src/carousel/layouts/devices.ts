@@ -137,6 +137,12 @@ export function behindDevices(x: DeviceCtx): DevicePlan {
   return { svg, placed, notes };
 }
 
+/** Round AX: the inset card's box (x, y, w, h and its corner radius) when the slide draws it (the ground differs from the page), else null. */
+export function insetBoxOf(deco: Deco | undefined, bgHex: string): { x: number; y: number; w: number; h: number; rx: number } | null {
+  const ic = deco?.insetCard;
+  if (!ic || ic.page.toUpperCase() === bgHex.toUpperCase()) return null;
+  return { x: ic.margin, y: ic.margin, w: 1080 - 2 * ic.margin, h: 1350 - 2 * ic.margin, rx: ic.radius };
+}
 /** The ground: with an inset card the ground colour is a rounded card on a page of another colour. */
 export function insetGround(svg: string, deco: Deco, bgHex: string): { svg: string; applied: boolean } {
   const ic = deco.insetCard;

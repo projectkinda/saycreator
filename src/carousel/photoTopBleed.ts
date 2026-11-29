@@ -34,7 +34,7 @@ export function bleedPictureRefusal(src: string, p?: { width: number; height: nu
 }
 
 /** The photo of a drawn photo-top-bleed slide: refused (a plain sentence) or null. The chrome's contrast is not looked at here. */
-export async function bleedPhotoRefusal(b: Pick<Built, 'images' | 'fills' | 'drawnPictures'>, src: string, p?: { width: number; height: number; content?: string }): Promise<string | null> {
+export async function bleedPhotoRefusal(b: Pick<Built, 'images' | 'fills' | 'drawnPictures' | 'insetCard'>, src: string, p?: { width: number; height: number; content?: string }): Promise<string | null> {
   const first = bleedPictureRefusal(src, p);
   if (first) return first;
   const ref = parseRef(src)!;
@@ -57,7 +57,9 @@ export async function bleedPhotoRefusal(b: Pick<Built, 'images' | 'fills' | 'dra
   const toSlide = (u: { x0: number; y0: number; x1: number; y1: number }) => ({ x0: dp.x + u.x0 * dp.w, x1: dp.x + u.x1 * dp.w, y0: dp.y + u.y0 * dp.h, y1: dp.y + u.y1 * dp.h });
   const area = (r: { x0: number; y0: number; x1: number; y1: number }) => Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0);
   const clip = (r: { x0: number; y0: number; x1: number; y1: number }, c: { x0: number; y0: number; x1: number; y1: number }) => ({ x0: Math.max(r.x0, c.x0), y0: Math.max(r.y0, c.y0), x1: Math.min(r.x1, c.x1), y1: Math.min(r.y1, c.y1) });
-  const shown = { x0: 0, y0: 0, x1: 1080, y1: band };
+  // (Round AX: on an inset card the photo is clipped to the card: what shows is the band inside the card)
+  const ic = b.insetCard;
+  const shown = ic ? { x0: ic.x, y0: ic.y, x1: ic.x + ic.w, y1: Math.min(band, ic.y + ic.h) } : { x0: 0, y0: 0, x1: 1080, y1: band };
   const sb = await salientBox(src, ref.fx, ref.fy);
   if (sb) {
     const s = toSlide(sb);
@@ -66,7 +68,7 @@ export async function bleedPhotoRefusal(b: Pick<Built, 'images' | 'fills' | 'dra
   }
   for (const f of (await facesOf(src)) ?? []) {
     const s = toSlide(f);
-    if (s.x0 < -1 || s.x1 > 1081 || s.y0 < -1 || s.y1 > band + 1) return BLEED_WHY.face;
+    if (s.x0 < shown.x0 - 1 || s.x1 > shown.x1 + 1 || s.y0 < shown.y0 - 1 || s.y1 > shown.y1 + 1) return BLEED_WHY.face;
   }
   return null;
 }

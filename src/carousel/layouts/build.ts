@@ -19,7 +19,7 @@ import { dissolveFill, featherMask } from './dissolve';
 import { fillChoice, fillSentence } from './fillSlide';
 import { artDevices } from './artDevices';
 import { centreButtons } from './buttons';
-import { accentDevices, behindDevices, insetGround, overDevices, shapeBoxesOf, siteText, type Box, type DeviceCtx, type PlacedDevice } from './devices';
+import { accentDevices, behindDevices, insetBoxOf, insetGround, overDevices, shapeBoxesOf, siteText, type Box, type DeviceCtx, type PlacedDevice } from './devices';
 import { CUT_RATIO, RAKE, coloursFor, geometry, type Geometry, type Roles } from './cuts';
 import { contrast, esc, setWeights } from './draw';
 import { cutsOf, layoutDef, withAccent } from './library';
@@ -85,6 +85,8 @@ export interface Built {
   fills?: SlideFill[];
   /** Round AA: where each project picture is drawn on the slide (its whole image box: the cover crop, or the photo shown whole), so a face found in the photo can be put on the slide. */
   drawnPictures?: { id: string; x: number; y: number; w: number; h: number }[];
+  /** Round AX: the inset card the slide draws (its pictures are clipped to it), when the style has one and the ground differs from its page. */
+  insetCard?: { x: number; y: number; w: number; h: number; rx: number };
 }
 /** Round U: one photo's fill choice on a slide (layouts/fillSlide.ts). */
 export interface SlideFill {
@@ -490,9 +492,15 @@ export async function buildSlide(layoutId: string, variant: 0 | 1, fields0: Fiel
       return `<clipPath id="${id}">${w0 ? `<rect x="${w0.rect.x}" y="${w0.rect.y}" width="${w0.rect.w}" height="${w0.rect.h}"${w0.sharp !== undefined ? ` rx="${w0.sharp}"` : ''}/>` : clip}</clipPath>${maskDef}${panel}<image href="${p.src.replace(/&/g, '&amp;')}" ${box} ${feather ? `mask="url(#${id}m)"` : `clip-path="url(#${id})"`}/>`;
     }).join('');
     const indexed = pics.map((p, i) => ({ p, i }));
+    // Round AX: on a style with an inset card (a rounded card of the ground colour on a page of another colour), the card is the slide: every picture is clipped to the card's shape, so
+    // none runs past its edge or squares its rounded corners (the card is drawn only where the ground differs from the page)
+    const ic = insetBoxOf(st.deco, F.bg);
+    const inCard = (s: string) => (s && ic ? `<clipPath id="ic${o.index}"><rect x="${ic.x}" y="${ic.y}" width="${ic.w}" height="${ic.h}" rx="${ic.rx}"/></clipPath><g clip-path="url(#ic${o.index})">${s}</g>` : s);
     // a picture goes right after the ground (the layout's badges and shapes sit over it); a `front` one goes above the plane shapes and cards, below the text
-    const back = markupOf(indexed.filter((q) => !q.p.front));
-    const front = markupOf(indexed.filter((q) => q.p.front));
+    const back = inCard(markupOf(indexed.filter((q) => !q.p.front)));
+    const front = inCard(markupOf(indexed.filter((q) => q.p.front)));
+    // (and the scrim title-over-photo lays over its photo, full width: it is part of the photo, so it is clipped to the card too)
+    if (ic && back) done = done.replace(/<rect x="0" y="[\d.-]+" width="1080" height="[\d.]+" fill="url\(#scrim[LH]\)"\/>/g, (m) => `<g clip-path="url(#ic${o.index})">${m}</g>`);
     if (back) done = done.replace(/(<rect id="bg"[^>]*\/>)/, (m) => m + back);
     if (front) done = done.includes('<g><text data-role=') ? done.replace('<g><text data-role=', () => front + '<g><text data-role=') : done.replace(/(<rect id="bg"[^>]*\/>)/, (m) => m + front);
   }
@@ -543,5 +551,6 @@ export async function buildSlide(layoutId: string, variant: 0 | 1, fields0: Fiel
   }
   // The text-fits rule: the real text boxes stay inside the margins, off the page counter and the swipe footer, and off each other. A drawing that breaks it is not accepted (the layout does not fit this text).
   problems.push(...textFitProblems(r.layers as never, recurringLayers(rec, pack, 'c' + o.index) as never));
-  return { ...(planned.length ? { images: planned } : {}), ...(fills.length ? { fills } : {}), ...(drawnPictures.length ? { drawnPictures } : {}), ...(placed ? { devices: placed } : {}), ok: problems.length === 0, errors: problems, svg: plan.closingLook ? withLayoutTag(done, layoutId).replace(/<svg\b/, () => `<svg data-closing-look="${plan.closingLook}"`) : withLayoutTag(done, layoutId), layers: [...r.layers, ...pics.map((p, i): Layer => ({ kind: 'image', id: `c${o.index}-pic${i}`, name: 'picture', role: 'content', x: p.x, y: p.y, width: p.w, height: p.h, rotation: 0, opacity: 1, src: p.src, fit: 'cover' }) as Layer), ...recurringLayers(rec, pack, 'c' + o.index)], notes, palette, fieldBg: F.bg, planeBg: P.bg, plan, cut, field: g.field, fieldBottom: partitioned ? 1210 : g.fieldBottom, geometry: g, edgeDrawn: colours.edge, partitioned };
+  const insetCard = insetBoxOf(st.deco, F.bg);
+  return { ...(planned.length ? { images: planned } : {}), ...(fills.length ? { fills } : {}), ...(drawnPictures.length ? { drawnPictures } : {}), ...(insetCard ? { insetCard } : {}), ...(placed ? { devices: placed } : {}), ok: problems.length === 0, errors: problems, svg: plan.closingLook ? withLayoutTag(done, layoutId).replace(/<svg\b/, () => `<svg data-closing-look="${plan.closingLook}"`) : withLayoutTag(done, layoutId), layers: [...r.layers, ...pics.map((p, i): Layer => ({ kind: 'image', id: `c${o.index}-pic${i}`, name: 'picture', role: 'content', x: p.x, y: p.y, width: p.w, height: p.h, rotation: 0, opacity: 1, src: p.src, fit: 'cover' }) as Layer), ...recurringLayers(rec, pack, 'c' + o.index)], notes, palette, fieldBg: F.bg, planeBg: P.bg, plan, cut, field: g.field, fieldBottom: partitioned ? 1210 : g.fieldBottom, geometry: g, edgeDrawn: colours.edge, partitioned };
 }
