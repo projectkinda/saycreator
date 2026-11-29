@@ -35,6 +35,14 @@ export function readSummary(spec: Record<string, any> | undefined) {
   };
 }
 
+/**
+ * Round AW: the saved library record as the report shows it. The switch is stored as `keepEverySentence`, but the report's top-level `keepEverySentence` says what happened (Round AQ), so
+ * the copy names the switch `keepEverySentenceAsked`, as the top level does: no field name carries two values. The saved deck itself is not changed.
+ */
+export function libraryForReport<T extends object>(lib: T): T {
+  return Object.fromEntries(Object.entries(lib).map(([k, v]) => [k === 'keepEverySentence' ? 'keepEverySentenceAsked' : k, v])) as T;
+}
+
 /** Role, final size and word count of each visible text layer of a slide (the size is the fitted one, as drawn). */
 export function textSizesOf(layers: unknown[]): { role: string; size: number; words: number }[] {
   return (layers as { kind?: string; visible?: boolean; name?: string; text?: string; style?: { size: number } }[])
@@ -157,7 +165,7 @@ export async function buildReport(o: ReportOptions): Promise<{ json: string; com
     manualEdits: o.doc.designed?.library?.manualEdits ? { removed: o.doc.designed.library.manualEdits.removed.map((r) => ({ slide: r.slide, layout: r.layout })), moved: o.doc.designed.library.manualEdits.moved.map((m) => ({ from: m.from, to: m.to })) } : { removed: [], moved: [] },
     // Round T: the slides with text over a picture, measured on the slide as drawn (light text against the 90th percentile of the pixels behind it, dark text against the 10th; 3:1 from 48 px, else 4.5:1)
     photoContrast: (o.doc.designed?.library?.photoContrast ?? []).map((r) => ({ slide: r.slide, layout: r.layout, pass: r.pass, roles: r.roles.map((q) => ({ role: q.role, ratio: q.ratio, threshold: q.threshold, pass: q.pass, tone: q.tone, size: q.size, repair: q.repair ?? null })) })),
-    designed: o.doc.designed ? { calls: o.doc.designed.calls, tokens: o.doc.designed.tokens ?? null, layouts: o.doc.designed.layouts ?? null, fallbacks: o.doc.designed.fallbacks, notes: o.doc.designed.notes, requestBytes: o.doc.designed.requestBytes ?? null, library: o.doc.designed.library ?? null, model: 'DRAW_MODEL, else CAROUSEL_MODEL, else sonnet (server setting)' } : o.doc.route?.error ? { failed: true, error: o.doc.route.error, requestBytes: o.doc.route.requestBytes ?? null } : null,
+    designed: o.doc.designed ? { calls: o.doc.designed.calls, tokens: o.doc.designed.tokens ?? null, layouts: o.doc.designed.layouts ?? null, fallbacks: o.doc.designed.fallbacks, notes: o.doc.designed.notes, requestBytes: o.doc.designed.requestBytes ?? null, library: o.doc.designed.library ? libraryForReport(o.doc.designed.library) : null, model: 'DRAW_MODEL, else CAROUSEL_MODEL, else sonnet (server setting)' } : o.doc.route?.error ? { failed: true, error: o.doc.route.error, requestBytes: o.doc.route.requestBytes ?? null } : null,
     slides: composed.slides.map((s, i) => ({
       number: i + 1,
       // Round T: this slide's text over its picture, as measured (null: no text crosses a picture)
