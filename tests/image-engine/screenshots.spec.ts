@@ -109,11 +109,15 @@ test('no picture layout other than title-over-photo puts text over a picture (3 
       placePhoto: !!P.placeOne('title-over-photo', 0, [photo]),
       fitShot: IM.fittingPictures('title-over-photo', [shot]),
       fitPhoto: IM.fittingPictures('title-over-photo', [photo]),
+      // Round AR: photo-card sets its words on a card over the photo: a screenshot is never placed there either
+      cardShot: !!P.placeOne('photo-card', 0, [{ id: 's2', width: 900, height: 1350, content: 'screenshot' }]),
     };
   }, STYLES);
   console.log('TEXT OVER PICTURE by layout', JSON.stringify(r.overByLayout));
-  const bad = r.over.filter((x: string) => !/ title-over-photo /.test(x));
-  expect(bad.slice(0, 20), 'only title-over-photo sets text over its picture').toEqual([]);
+  // (Round AR: photo-card sets its words on a card over its photo by design; it takes no screenshot, below)
+  const bad = r.over.filter((x: string) => !/ (title-over-photo|photo-card) /.test(x));
+  expect(bad.slice(0, 20), 'only title-over-photo and photo-card set text over their picture').toEqual([]);
+  expect(r.cardShot).toBe(false);
   expect(r.placeShot).toBe(false);
   expect(r.fitShot).toBe(0);
   expect(r.placePhoto).toBe(true);

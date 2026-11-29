@@ -108,6 +108,8 @@ test('the crop budget: when a cover-crop would cut more than 10% the whole pictu
             for (const [name, [col, fx, fy]] of Object.entries(MARK)) {
               // a title over a photo sits on a scrim (v1: over the bottom, v2: over the top): the corners under it are covered by design
               if (id === 'title-over-photo' && ((v === 0 && fy) || (v === 1 && !fy))) continue;
+              // Round AR: photo-card's card sits over the bottom (v1) or the top (v2) of the photo by design, like the scrim above
+              if (id === 'photo-card' && ((v === 0 && fy) || (v === 1 && !fy))) continue;
               // do-dont draws its tick / cross badge over the top left corner of each picture by design (a known limit, reported): that corner is not asserted there
               if (id === 'do-dont' && name === 'tl') continue;
               // the centre of the marker in the slide
