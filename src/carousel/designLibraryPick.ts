@@ -6,7 +6,8 @@
 import type { Layer } from '../image-engine/types';
 import type { DesignedSlide, Look } from './designed';
 import { cutsOf, layoutDef, LAYOUT_IDS, validateSlideContent, type Cut, type Fields, type LayoutId } from './layouts';
-import { drawOne, scriptSlideOf, slideProblems, stubPack, isObj, type Drawn, type LibraryReport, type SlideSpec } from './designLibrary';
+import { bleedRefusal, drawOne, scriptSlideOf, slideProblems, stubPack, isObj, type Drawn, type LibraryReport, type SlideSpec } from './designLibrary';
+import { BLEED_LAYOUT, bleedPictureRefusal } from './photoTopBleed';
 import { cleanPaste, validateScriptText } from './script';
 import { imageSlotsOf, isImageKey, type PicInfo } from './layouts/images';
 import { placeOne, unusedPictures, usedIds, withoutImages } from './imagePlace';
@@ -128,6 +129,8 @@ export interface GalleryModel {
   invert: false | 'full' | 'tint';
   /** Changes whenever a thumbnail would look different (the slide's text, the style, the look of the slide): the cache key. */
   signature: string;
+  /** Round AW: the slide has a picture: photo-top-bleed and photo-card always have a tile. */
+  photo: boolean;
 }
 const hash = (s: string): string => {
   let h = 5381;
@@ -161,6 +164,13 @@ export function galleryModel(lib: LibraryReport, look: Look, handle: string, i: 
       const pid = parseRef(pic)?.id;
       if (pid && cardRefused(pid, cardWords(o.fields))) return { ...base, enabled: false, fit: 'off' as const, reason: CARD_REFUSAL, alone: true };
     }
+    // Round AW: photo-top-bleed on the picture a click would place: a stand-in, a screenshot, a 2:3 portrait, or a photo already refused for these words, cannot work (the reason says why)
+    if (o && id === BLEED_LAYOUT && !current) {
+      const pic = String((picturesFor(lib.plan!.specs, look.images ?? [], i, id, cur.variant, true).fields?.image) ?? '');
+      const pid = parseRef(pic)?.id;
+      const why = pic ? bleedPictureRefusal(pic, (look.images ?? []).find((q) => q.id === pid)) ?? (pid ? BLEED_REFUSED.get(pid + '|' + cardWords(o.fields)) : undefined) : undefined;
+      if (why) return { ...base, enabled: false, fit: 'off' as const, reason: why };
+    }
     const pics = noPicture ? picturesFor(lib.plan!.specs, look.images ?? [], i, id, cur.variant, true) : null;
     const change: NonNullable<GalleryEntry['change']> = {};
     const number = o && !current ? addedNumber(src, o) : '';
@@ -175,7 +185,7 @@ export function galleryModel(lib: LibraryReport, look: Look, handle: string, i: 
   entries.sort((a, b) => Number(b.current) - Number(a.current) || Number(b.enabled) - Number(a.enabled));
   const CUT_LABELS = CUT_LABEL;
   const signature = hash(JSON.stringify([spec.layout, spec.fields, spec.accents, spec.left ?? null, cur, handle, i, lib.plan.specs.length, lib.grounds?.[i] ?? null, !!look.hasPhoto, lib.style]));
-  return { entries, variant: cur.variant, cuts: cutsOf(spec.layout).map((c) => ({ id: c, label: CUT_LABELS[c] ?? c, current: c === cur.cut })), invert: cur.invert, signature };
+  return { photo: usedIds(spec.fields).length > 0, entries, variant: cur.variant, cuts: cutsOf(spec.layout).map((c) => ({ id: c, label: CUT_LABELS[c] ?? c, current: c === cur.cut })), invert: cur.invert, signature };
 }
 /** Round AM: the plain words of a change, one line each. */
 function badgesOf(c: NonNullable<GalleryEntry['change']>, numbers: string[] = []): string[] {
@@ -260,8 +270,16 @@ function picturesFor(specs: SlideSpec[], images: PicInfo[], i: number, layout: s
  */
 export async function drawGalleryTile(lib: LibraryReport, look: Look, handle: string, i: number, layout: LayoutId, variant: 0 | 1): Promise<string | null> {
   const r = await choiceDraw(lib, look, handle, i, { layout, variant, reuse: true });
+  const k = i + '|' + layout + '|' + variant;
+  if (r.ok) TILE_REASONS.delete(k);
+  else TILE_REASONS.set(k, r.reasons[0] ?? '');
   return r.ok ? r.d.built!.svg : null;
 }
+/** Round AW: why the last tile of slide `i` in this layout and look could not be drawn (a refusal of its photo), for the tile that says it does not fit. */
+const TILE_REASONS = new Map<string, string>();
+export const tileRefusal = (i: number, layout: string, variant: 0 | 1): string | undefined => TILE_REASONS.get(i + '|' + layout + '|' + variant) || undefined;
+/** Round AW: photo-top-bleed refusals measured on a drawing, by picture and words (the picker then shows the tile as not fitting before it is drawn again). */
+const BLEED_REFUSED = new Map<string, string>();
 
 /** Round AR: the words a photo-card measurement is remembered under (the headline and the line on the card). */
 const cardWords = (f: Fields): string => `${String(f.headline ?? '').trim()}|${String(f.body ?? '').trim()}`;
@@ -363,6 +381,13 @@ async function choiceDraw(lib: LibraryReport, look: Look, handle: string, i: num
       const d2 = await drawOne({ ...spec, ...(Object.keys(own).length ? { pin: own } : {}) }, v2, style, { handle, index: i, total: lib.plan.specs.length, cut, invert, density, ...(lib.grounds?.[i] != null ? { ground: lib.grounds[i]! } : {}) });
       if (d2.built) return { ok: true, cur, layout, fields, variant: v2, invert, spec, own, d: d2, style };
     }
+  }
+  // Round AW: photo-top-bleed only with a photo that may run to the edges and a page chrome that reads on it (photoTopBleed.ts, Round V's repair); a slide already in it keeps it
+  if (layout === BLEED_LAYOUT && layout !== cur.layout && typeof fields.image === 'string') {
+    const id = parseRef(fields.image)?.id;
+    const why = await bleedRefusal(d, fields.image, (look.images ?? []).find((q) => q.id === id));
+    if (id) { const k = id + '|' + cardWords(fields); if (why) BLEED_REFUSED.set(k, why); else BLEED_REFUSED.delete(k); }
+    if (why) return { ok: false, reasons: [why] };
   }
   return { ok: true, cur, layout, fields, variant, invert, spec, own, d, style };
 }

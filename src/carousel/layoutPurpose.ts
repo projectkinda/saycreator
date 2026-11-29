@@ -13,6 +13,7 @@ export const PURPOSES: Purpose[] = [
   { id: 'paragraph', name: 'Headline and paragraph', layouts: ['split-text', 'prose', 'headline-card'] },
   { id: 'photo-side', name: 'Photo on the side', layouts: ['split-half', 'art-side-text'] },
   { id: 'photo-stack', name: 'Photo above or below', layouts: ['headline-body-image', 'photo-cover', 'image-row'] },
+  { id: 'photo-top', name: 'Photo to the top edge', layouts: ['photo-top-bleed'] },
   { id: 'photo-full', name: 'Full photo', layouts: ['title-over-photo', 'photo-full-caption', 'photo-led', 'photo-grid', 'twin-photos', 'photo-card'] },
   { id: 'cover', name: 'Cover', layouts: ['cover-art', 'cover-centred', 'cover-index', 'cover-block', 'cover-sticker', 'cover-word', 'cover-ruled'] },
   { id: 'step', name: 'Numbered step', layouts: ['listicle-numeral', 'step-numeral'] },
@@ -62,6 +63,7 @@ const LOOKS: Record<string, [string, string]> = {
   'stat-grid': ['Main number on the left', 'Main number on top'],
   'twin-photos': ['Captions under', 'Captions under, taller photos'],
   'photo-card': ['Card at the bottom', 'Card at the top'],
+  'photo-top-bleed': ['Taller photo', 'More room for the words'],
 };
 
 export const purposeOf = (layout: string): Purpose | undefined => PURPOSES.find((p) => (p.layouts as string[]).includes(layout));
@@ -93,9 +95,13 @@ export interface PurposeTile {
   /** The other layouts of the purpose that fit, in order ("More like this"): those that fit as they are, then those that fit with a change. */
   more: string[];
   current: boolean;
-  /** Round AM: 'change' when the tile's layout fits only with a change its badges name (the tile sits after the clean ones). */
-  fit: 'clean' | 'change';
+  /** Round AM: 'change' when the tile's layout fits only with a change its badges name (the tile sits after the clean ones). Round AW: 'off', a tile shown on a photo slide that cannot work. */
+  fit: 'clean' | 'change' | 'off';
+  /** Round AW: why an 'off' tile cannot work for this slide, in plain words. */
+  reason?: string;
 }
+/** Round AW: on a slide with a photo these layouts always have a tile of their own, from the first time the picker opens: fitting, fitting with a change, or not fitting with the reason. */
+export const ALWAYS_PHOTO_TILES = ['photo-top-bleed', 'photo-card'];
 export interface PurposeGrid { tiles: PurposeTile[]; /** Purposes with no layout that can work for this slide, each with one plain reason. */ off: { purpose: Purpose; reason: string }[] }
 /** Round AM: the reason of a layout the code could not draw at the text rules' sizes (minimum sizes, margins, contrast). */
 export const NOT_DRAWN = 'The words do not fit this layout at a readable size.';
@@ -104,7 +110,7 @@ export const NOT_DRAWN = 'The words do not fit this layout at a readable size.';
  * change: a number before the headline, a line left out, a photo another slide also shows), the rest under "Why not the others". `failed`: layouts whose picture the code could
  * not draw (the text rules): they cannot work.
  */
-export function purposeGrid(entries: PurposeEntry[], failed: ReadonlySet<string> = new Set()): PurposeGrid {
+export function purposeGrid(entries: PurposeEntry[], failed: ReadonlySet<string> = new Set(), o: { /** Round AW: the slide has a photo (ALWAYS_PHOTO_TILES get a tile). */ photo?: boolean; /** Round AW: why a layout's picture could not be drawn (its photo was refused). */ reasons?: Record<string, string> } = {}): PurposeGrid {
   const by = new Map(entries.map((e) => [e.layout, e]));
   const tiles: PurposeTile[] = [];
   const off: PurposeGrid['off'] = [];
@@ -132,7 +138,21 @@ export function purposeGrid(entries: PurposeEntry[], failed: ReadonlySet<string>
     const best = cur ?? all[0];
     tiles.push({ purpose: p, best, more: all.filter((l) => l !== best), current: !!cur, fit: clean.includes(best) ? 'clean' : 'change' });
   }
-  const rank = (t: PurposeTile) => (t.current ? 0 : t.fit === 'clean' ? 1 : 2);
+  // Round AW: on a photo slide, photo-top-bleed and photo-card each have a tile, also when they cannot work (with the reason); a layout that is already the best of its purpose has one
+  if (o.photo) {
+    for (const l of ALWAYS_PHOTO_TILES) {
+      const e = by.get(l);
+      if (!e || tiles.some((t) => t.best === l)) continue;
+      const p = purposeOf(l);
+      if (!p) continue;
+      for (const t of tiles) t.more = t.more.filter((x) => x !== l);
+      const f = fitOf(l);
+      const reason = f === 'off' ? (failed.has(l) ? o.reasons?.[l] ?? NOT_DRAWN : e.reason ?? 'This slide\'s photo does not fit it.') : undefined;
+      tiles.push({ purpose: { ...p, id: p.layouts.length > 1 ? `${p.id}-${l}` : p.id, name: purposeLabel(l), layouts: [l as LayoutId] }, best: l, more: [], current: false, fit: f, ...(reason ? { reason } : {}) });
+      if (p.layouts.length === 1) for (let k = off.length - 1; k >= 0; k--) if (off[k].purpose.id === p.id) off.splice(k, 1);
+    }
+  }
+  const rank = (t: PurposeTile) => (t.current ? 0 : t.fit === 'clean' ? 1 : t.fit === 'change' ? 2 : 3);
   tiles.sort((a, b) => rank(a) - rank(b));
   // Round AR: a layout refused for this slide's picture (photo-card: the card would cover the photo's subject) is named on its own line, by its plain name, with its reason
   for (const e of entries) {

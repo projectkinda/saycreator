@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { svgToPng } from '../reference/faithful';
 import { PICTURE_THUMB_MAX, useLibraryVersion } from './photoLibrary';
-import type { GalleryModel, PickChoice } from './designLibraryPick';
+import { tileRefusal, type GalleryModel, type PickChoice } from './designLibraryPick';
 import type { LayoutId } from './layouts';
 import { layoutDetail, looksOf, purposeGrid } from './layoutPurpose';
 import { cutLine } from './plainWords';
@@ -74,7 +74,9 @@ export function LayoutGallery({ index, model, draw, onChoose, onRewrite, section
   const v = model?.variant ?? 0;
   // a layout whose picture the code could not draw (the text rules: sizes, margins, contrast) cannot work: its purpose takes the next layout, or goes under "Why not the others"
   const failed = new Set((model?.entries ?? []).map((e) => e.layout as string).filter((l) => urls[key(sig, l, v)] === null));
-  const grid = model ? purposeGrid(model.entries, failed) : { tiles: [], off: [] };
+  // Round AW: on a photo slide photo-top-bleed and photo-card always have a tile; one whose photo was refused when it was drawn says why
+  const reasons = Object.fromEntries([...failed].map((l) => [l, tileRefusal(index, l, v)]).filter((x): x is [string, string] => !!x[1]));
+  const grid = model ? purposeGrid(model.entries, failed, { photo: model.photo, reasons }) : { tiles: [], off: [] };
   // the pictures to draw: the tile of every purpose, and the other layouts of the purpose that is open
   const shown = grid.tiles.flatMap((t) => [t.best, ...(open === t.purpose.id ? t.more : [])]);
   const want = shown.join(',');
@@ -152,13 +154,26 @@ export function LayoutGallery({ index, model, draw, onChoose, onRewrite, section
       <div role="list" aria-label={`Layouts for slide ${index + 1}`} className="cr-lp-grid">
         {grid.tiles.map((t) => {
           const isOpen = open === t.purpose.id;
+          // Round AW: a tile that cannot work for this slide's photo: shown, greyed, with the reason (no click)
+          if (t.fit === 'off')
+            return (
+              <div key={t.purpose.id} role="listitem" className="cr-lp-cell cr-lp-cell-off" data-testid={`purpose-${t.purpose.id}`} data-open="false" data-fit="off">
+                <div data-testid={`gal-item-${t.best}`} data-enabled="false" data-current="false" data-fit="off">
+                  <button type="button" className="btn btn-outline btn-sm cr-lp-tile cr-lp-off" disabled aria-disabled="true" aria-label={`${t.purpose.name}: doesn't fit. ${t.reason ?? ''}`} data-testid={`gal-${t.best}`} data-state="off" data-fit="off" style={{ opacity: 0.6 }}>
+                    <span aria-hidden="true" className="small muted" style={{ width: '100%', aspectRatio: '4 / 5', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(128,128,128,.12)', borderRadius: 4 }}>Doesn't fit</span>
+                    <span className="small cr-lp-name">{t.purpose.name}</span>
+                    {t.reason && <span className="small muted cr-lp-detail" data-testid={`gal-reason-${t.best}`}>{t.reason}</span>}
+                  </button>
+                </div>
+              </div>
+            );
           return (
             <div key={t.purpose.id} role="listitem" className={`cr-lp-cell${isOpen ? ' cr-lp-open' : ''}`} data-testid={`purpose-${t.purpose.id}`} data-open={isOpen} data-fit={t.fit}>
               {isOpen && <div className="small cr-lp-group">{t.purpose.name}</div>}
               <div className={isOpen ? 'cr-lp-row' : undefined}>
                 {[t.best, ...(isOpen ? t.more : [])].map((l) => (
                   <div key={l} data-testid={`gal-item-${l}`} data-enabled="true" data-current={l === cur?.layout} data-fit={l === cur?.layout ? 'clean' : entryOf(l)?.fit ?? 'clean'}>
-                    {tile(l, l === cur?.layout, t.purpose.name, layoutDetail(l))}
+                    {tile(l, l === cur?.layout, t.purpose.name, t.purpose.name.includes(',') ? '' : layoutDetail(l))}
                   </div>
                 ))}
               </div>
