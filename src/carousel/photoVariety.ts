@@ -21,6 +21,13 @@ export type Arrangement = 'photo left' | 'photo right' | 'photo band at the top'
 export const VARIETY_TARGETS = [...SHAPE_TARGETS.filter((l) => l !== 'list-under-band' && l !== 'list-beside-picture'), 'photo-card'];
 /** Round AR: the rule is on (a switch for before/after comparisons; the app never turns it off). */
 export const photoVarietyRule = { on: true };
+/** Round AW: the deck-wide part of the rule is on (a switch for before/after comparisons; the app never turns it off). */
+export const familyCapRule = { on: true };
+/** Round AW: the families of arrangements the deck-wide rule counts: a photo on the left or on the right is one family (a side split). */
+export type Family = 'side split' | 'photo band' | 'whole-slide photo' | 'group of photos' | 'small photo';
+export const FAMILIES: Family[] = ['side split', 'photo band', 'whole-slide photo', 'group of photos', 'small photo'];
+export const familyOf = (a: Arrangement | undefined): Family | null =>
+  !a || a === 'no photo' ? null : a === 'photo left' || a === 'photo right' ? 'side split' : a === 'photo band at the top' || a === 'photo band at the bottom' ? 'photo band' : a === 'photo over the whole slide' || a === 'photo under a text card' ? 'whole-slide photo' : a === 'several photos' ? 'group of photos' : 'small photo';
 
 const SLIDE_W = 1080;
 const ZONE_H = 1250 - 116;
@@ -62,21 +69,25 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
     const b = usedIds(specs[i].fields).length ? await draw(specs[i], i, varOf(specs, i), specs) : null;
     arr.push(b ? arrangementOf(specs[i].layout, b.images) : 'no photo');
   }
-  for (let i = 1; i < specs.length; i++) {
-    const a = arr[i];
-    if (a === 'no photo' || a !== arr[i - 1]) continue;
+  /** Why a slide may not move (the person's choice, a screenshot, several photos), or its one picture and the reference in its slot. */
+  const movable = (i: number): { pic: PicInfo; ref: string } | string => {
     const sp = specs[i];
     const ids = usedIds(sp.fields);
     const pic = ids.length === 1 ? pics.find((p) => p.id === ids[0]) : undefined;
-    const why0 = `the slide before already had the ${a}`;
     // never: the person's picture or layout, a screenshot, a slide with several photos (one photo moves; a group stays)
     // (only the PERSON's choices: a picture placed by the code, by its name or by the photo-shape step, may move to another look or layout; the picture itself stays)
-    if (sp.pin?.picture !== undefined || sp.pin?.layout || sp.pin?.look) { rows.push({ slide: i + 1, from: { layout: sp.layout, arrangement: a }, to: null, why: `${why0}; kept: you chose this slide's picture or layout` }); continue; }
-    if (!pic || isScreenshot(pic)) { rows.push({ slide: i + 1, from: { layout: sp.layout, arrangement: a }, to: null, why: `${why0}; kept: ${!pic ? 'it shows several pictures' : 'a screenshot is never moved by this rule'}` }); continue; }
+    if (sp.pin?.picture !== undefined || sp.pin?.layout || sp.pin?.look) return 'you chose this slide\'s picture or layout';
+    if (!pic || isScreenshot(pic)) return !pic ? 'it shows several pictures' : 'a screenshot is never moved by this rule';
     const slotField = imageSlotsOf(sp.layout)[0]?.field ?? 'image';
-    const ref = String(sp.fields[slotField] ?? sp.fields.image ?? '');
+    return { pic, ref: String(sp.fields[slotField] ?? sp.fields.image ?? '') };
+  };
+  /**
+   * The first move of slide `i` that `accept` takes (by the arrangement it gives): first the mirror look of its own layout, then another layout that keeps every word (the existing ones
+   * first, photo-card last). A move is used only when the photo has a good home there and the deck's rotation gets no new repeat.
+   */
+  const findMove = async (i: number, pic: PicInfo, ref: string, accept: (got: Arrangement) => boolean): Promise<{ spec: SlideSpec; arrangement: Arrangement } | null> => {
+    const sp = specs[i];
     const rot0 = rotate(specs);
-    const next = arr[i + 1];
     const tryOne = async (spec: SlideSpec, v: 0 | 1): Promise<{ spec: SlideSpec; arrangement: Arrangement } | null> => {
       const trial = specs.map((s, k) => (k === i ? spec : s));
       const rt = rotate(trial);
@@ -84,51 +95,96 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
       const b = await draw(spec, i, v, trial);
       if (!b) return null;
       const got = arrangementOf(spec.layout, b.images);
-      if (got === a || got === 'no photo' || (next !== undefined && next !== 'no photo' && got === next)) return null;
+      if (got === 'no photo' || !accept(got)) return null;
       const fit = photoFitOf(picsOf(b), pic.id, spec.layout, v);
       if (!fit || !goodHome(fit, pic)) return null;
       return { spec, arrangement: got };
     };
-    let pick: { spec: SlideSpec; arrangement: Arrangement } | null = null;
     // 1. the mirror look of its own layout
-    const v0 = varOf(specs, i);
-    const vm = (1 - v0) as 0 | 1;
-    if (hasEnoughPictures(sp.layout, [pic], vm)) pick = await tryOne({ ...sp, pin: { ...sp.pin, variant: vm } }, vm);
+    const vm = (1 - varOf(specs, i)) as 0 | 1;
+    if (hasEnoughPictures(sp.layout, [pic], vm)) {
+      const m = await tryOne({ ...sp, pin: { ...sp.pin, variant: vm } }, vm);
+      if (m) return m;
+    }
     // 2. another layout that keeps every word (the existing ones first, photo-card last)
-    if (!pick) {
-      const base: SlideSpec = { ...sp, fields: withoutImages(sp.fields) as Fields };
-      const look1: Look = { ...look, images: [pic], hasPhoto: true };
-      for (const to of VARIETY_TARGETS) {
-        if (to === sp.layout || imagesNeeded(to) !== 1 || imageSlotsOf(to).length !== 1) continue;
-        if (TEXT_OVER_PICTURE.includes(to) && isScreenshot(pic)) continue;
-        const f = fieldsFor(base, to, look1);
-        if (!f || !keepsText(base.fields, f)) continue;
-        const looks: (0 | 1)[] = [];
-        if (to === 'photo-card') {
-          // the card goes on the side away from the subject; with the subject under it on both sides, photo-card is skipped
-          if (!hasEnoughPictures(to, [pic], 0)) continue;
-          const probe: SlideSpec = { ...sp, layout: to, fields: { ...withoutImages(f), image: ref } as Fields, density: undefined, variant: undefined, pictureUpgrade: undefined, shaped: pic.id, pin: { ...sp.pin, variant: 0 } };
-          const b0 = await draw(probe, i, 0, specs.map((s, k) => (k === i ? probe : s)));
-          const sides = await cardSidesOf(b0, ref);
-          if (!sides?.best) continue;
-          looks.push(variantOfSide(sides.best));
-        } else looks.push(0, 1);
-        for (const v of looks) {
-          if (!hasEnoughPictures(to, [pic], v)) continue;
-          const slot = imageSlotsOf(to, v)[0];
-          const spec: SlideSpec = { ...sp, layout: to, fields: { ...withoutImages(f), [slot.field]: ref } as Fields, density: undefined, variant: undefined, pictureUpgrade: undefined, shaped: pic.id, pin: { ...sp.pin, variant: v } };
-          pick = await tryOne(spec, v);
-          if (pick) break;
-        }
-        if (pick) break;
+    const base: SlideSpec = { ...sp, fields: withoutImages(sp.fields) as Fields };
+    const look1: Look = { ...look, images: [pic], hasPhoto: true };
+    for (const to of VARIETY_TARGETS) {
+      if (to === sp.layout || imagesNeeded(to) !== 1 || imageSlotsOf(to).length !== 1) continue;
+      if (TEXT_OVER_PICTURE.includes(to) && isScreenshot(pic)) continue;
+      const f = fieldsFor(base, to, look1);
+      if (!f || !keepsText(base.fields, f)) continue;
+      const looks: (0 | 1)[] = [];
+      if (to === 'photo-card') {
+        // the card goes on the side away from the subject; with the subject under it on both sides, photo-card is skipped
+        if (!hasEnoughPictures(to, [pic], 0)) continue;
+        const probe: SlideSpec = { ...sp, layout: to, fields: { ...withoutImages(f), image: ref } as Fields, density: undefined, variant: undefined, pictureUpgrade: undefined, shaped: pic.id, pin: { ...sp.pin, variant: 0 } };
+        const b0 = await draw(probe, i, 0, specs.map((s, k) => (k === i ? probe : s)));
+        const sides = await cardSidesOf(b0, ref);
+        if (!sides?.best) continue;
+        looks.push(variantOfSide(sides.best));
+      } else looks.push(0, 1);
+      for (const v of looks) {
+        if (!hasEnoughPictures(to, [pic], v)) continue;
+        const slot = imageSlotsOf(to, v)[0];
+        const spec: SlideSpec = { ...sp, layout: to, fields: { ...withoutImages(f), [slot.field]: ref } as Fields, density: undefined, variant: undefined, pictureUpgrade: undefined, shaped: pic.id, pin: { ...sp.pin, variant: v } };
+        const m = await tryOne(spec, v);
+        if (m) return m;
       }
     }
-    if (!pick) { rows.push({ slide: i + 1, from: { layout: sp.layout, arrangement: a }, to: null, why: `${why0}; kept: no other look or layout shows this photo well with every word kept` }); continue; }
-    specs = specs.map((s, k) => (k === i ? pick!.spec : s));
+    return null;
+  };
+  const move = (i: number, from: Arrangement, pick: { spec: SlideSpec; arrangement: Arrangement }, why: string) => {
+    const sp = specs[i];
+    specs = specs.map((s, k) => (k === i ? pick.spec : s));
     arr[i] = pick.arrangement;
-    const why = `${why0}: now the ${pick.arrangement}, every word kept`;
     swaps.push({ slide: i + 1, from: sp.layout, to: pick.spec.layout, why });
-    rows.push({ slide: i + 1, from: { layout: sp.layout, arrangement: a }, to: { layout: pick.spec.layout, arrangement: pick.arrangement }, why });
+    rows.push({ slide: i + 1, from: { layout: sp.layout, arrangement: from }, to: { layout: pick.spec.layout, arrangement: pick.arrangement }, why });
+  };
+  // Round AR: no two neighbouring slides with the same arrangement (only the second of a pair changes)
+  for (let i = 1; i < specs.length; i++) {
+    const a = arr[i];
+    if (a === 'no photo' || a !== arr[i - 1]) continue;
+    const why0 = `the slide before already had the ${a}`;
+    const m = movable(i);
+    if (typeof m === 'string') { rows.push({ slide: i + 1, from: { layout: specs[i].layout, arrangement: a }, to: null, why: `${why0}; kept: ${m}` }); continue; }
+    const next = arr[i + 1];
+    const pick = await findMove(i, m.pic, m.ref, (got) => got !== a && !(next !== undefined && next !== 'no photo' && got === next));
+    if (!pick) { rows.push({ slide: i + 1, from: { layout: specs[i].layout, arrangement: a }, to: null, why: `${why0}; kept: no other look or layout shows this photo well with every word kept` }); continue; }
+    move(i, a, pick, `${why0}: now the ${pick.arrangement}, every word kept`);
+  }
+  // Round AW: across the whole deck, with 3 or more photo slides, one family of arrangements (a side split, left or right, is one) holds at most half of them, rounded up. The slide that
+  // moves is the one whose change leaves no two photo slides in a row in the same family (the fewest such pairs), the earlier one on a tie; the same guards as above, and a move never puts
+  // its new family over the limit or gives a neighbour's arrangement.
+  if (familyCapRule.on) {
+    const tried = new Set<number>();
+    for (let round = 0; round < specs.length; round++) {
+      const photo = arr.map((a, k) => (a !== 'no photo' ? k : -1)).filter((k) => k >= 0);
+      if (photo.length < 3) break;
+      const cap = Math.ceil(photo.length / 2);
+      const count = (f: Family) => photo.filter((k) => familyOf(arr[k]) === f).length;
+      const fam = FAMILIES.find((f) => count(f) > cap);
+      if (!fam) break;
+      const why0 = `${count(fam)} of the deck's ${photo.length} photo slides had the ${fam} (at most ${cap})`;
+      let best: { i: number; pick: { spec: SlideSpec; arrangement: Arrangement }; pairs: number } | null = null;
+      for (const i of photo.filter((k) => familyOf(arr[k]) === fam && !tried.has(k))) {
+        const m = movable(i);
+        if (typeof m === 'string') continue;
+        const near = [arr[i - 1], arr[i + 1]].filter((x): x is Arrangement => x !== undefined && x !== 'no photo');
+        const pick = await findMove(i, m.pic, m.ref, (got) => { const g = familyOf(got); return !!g && g !== fam && count(g) + 1 <= cap && !near.includes(got); });
+        if (!pick) continue;
+        const after = arr.map((a, k) => (k === i ? pick.arrangement : a));
+        const pairs = photo.slice(1).filter((k, j) => familyOf(after[k]) === familyOf(after[photo[j]])).length;
+        if (!best || pairs < best.pairs) best = { i, pick, pairs };
+      }
+      if (!best) {
+        const k0 = photo.find((k) => familyOf(arr[k]) === fam)!;
+        rows.push({ slide: k0 + 1, from: { layout: specs[k0].layout, arrangement: arr[k0] }, to: null, why: `${why0}; kept: none of them can move to another arrangement with every word kept and its photo shown well` });
+        break;
+      }
+      tried.add(best.i);
+      move(best.i, arr[best.i], best.pick, `${why0}: now the ${best.pick.arrangement}, every word kept`);
+    }
   }
   return { specs, swaps, rows };
 }
