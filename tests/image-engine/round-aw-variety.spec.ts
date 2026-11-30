@@ -57,6 +57,7 @@ async function deck(page: Page, o: { cap: boolean }) {
     // Round BA: the stand-ins are set after the design code is loaded: it loads the photo library, which sets its own resolver when it loads; set before, the stand-ins were replaced
     // whenever the page had not loaded the photo library yet, every picture read failed (and stayed failed in the picture caches), and the card was placed without seeing the photo
     FA.setPictureResolver(async (ref: string) => pics[ref.slice(8).split('#')[0]] ?? null);
+    for (const id of Object.keys(pics)) if (!(await FA.resolvePictureRef(`picture:${id}`))) throw new Error(`stand-in picture ${id} cannot be read: the picture resolver was replaced`); // Round BB: never silently
     PV.familyCapRule.on = cap;
     try {
       let calls = 0;

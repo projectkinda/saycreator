@@ -22,7 +22,12 @@ const HELP = `window.__AW = (() => {
     return c.toDataURL('image/jpeg', 0.9);
   };
   const PICS = {};
-  const use = async () => { const FA = await import('/src/reference/faithful.ts'); FA.setPictureResolver(async (ref) => PICS[ref.slice(8).split('#')[0]] ?? null); };
+  // Round BB: the stand-ins are set after the code that loads the photo library (presets), which sets its own resolver when it loads: set before it, the first drawing of a cold page read
+  // no picture. The guard fails loudly if any stand-in cannot be read, so this can never pass silently again.
+  const use = async () => {
+    await import('/src/carousel/presets.ts'); const FA = await import('/src/reference/faithful.ts'); FA.setPictureResolver(async (ref) => PICS[ref.slice(8).split('#')[0]] ?? null);
+    for (const id of Object.keys(PICS)) if (!(await FA.resolvePictureRef('picture:' + id))) throw new Error('stand-in picture ' + id + ' cannot be read: the picture resolver was replaced');
+  };
   const draw = async (styleId, fields, v, info) => {
     await use();
     const DL = await import('/src/carousel/designLibrary.ts'); const PR = await import('/src/carousel/presets.ts'); const T = await import('/src/image-engine/draw/text.ts');
