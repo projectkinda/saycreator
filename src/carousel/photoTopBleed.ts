@@ -5,6 +5,7 @@
 import { facesOf } from './faceFind';
 import { salientBox, SALIENT_KEEP } from './layouts/fillSlide';
 import { parseRef } from './layouts/images';
+import { pictureReadable } from './layouts/pictureFit';
 import type { Built } from './layouts';
 
 export const BLEED_LAYOUT = 'photo-top-bleed';
@@ -21,6 +22,8 @@ export const BLEED_WHY = {
   subject: 'The band at the top would cut off the important part of this photo.',
   face: 'The band at the top would cut off a face in this photo.',
   contrast: 'The handle at the top would not read on this photo, even on a plate.',
+  // Round BB: a picture that cannot be read is refused (a face or the important part cut off by the band cannot be ruled out)
+  unread: 'The picture could not be read, so the band at the top cannot be checked.',
 };
 
 /** What a picture can never be in photo-top-bleed, before any drawing: a stand-in, a screenshot, a 2:3 or taller portrait. null: it may be tried. */
@@ -49,6 +52,8 @@ export async function bleedPhotoRefusal(b: Pick<Built, 'images' | 'fills' | 'dra
     const cut = Math.max(1 - a / s, 1 - s / a);
     if (cut > BLEED_MAX_CUT + 1e-6) return BLEED_WHY.cut(Math.round(cut * 100));
   }
+  // Round BB: a picture that cannot be read: nothing below can be checked (and the fill rule keeps such a photo whole, which would read as "the important part" cut)
+  if (!(await pictureReadable(src))) return BLEED_WHY.unread;
   // a photo the drawing kept whole (the fill rule said the cut would take what matters) does not run to the edges
   const fill = b.fills?.find((f) => f.picture === ref.id);
   if (fill && !fill.fill) return BLEED_WHY.subject;

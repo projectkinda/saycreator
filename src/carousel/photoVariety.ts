@@ -13,8 +13,9 @@ import { fieldsFor, keepsText, type PictureSwap } from './picturePass';
 import { TEXT_OVER_PICTURE, hasEnoughPictures, imageSlotsOf, imagesNeeded, isScreenshot, type PicInfo } from './layouts/images';
 import { SHAPE_TARGETS, photoFitOf, type ShapeRotate } from './photoShape';
 import { goodHome } from './pictureRescue';
-import { cardSidesOf, variantOfSide } from './photoCard';
-import { BLEED_LAYOUT, bleedPictureRefusal } from './photoTopBleed';
+import { CARD_UNREAD, cardSidesOf, variantOfSide } from './photoCard';
+import { BLEED_LAYOUT, BLEED_WHY, bleedPictureRefusal } from './photoTopBleed';
+import { pictureReadable } from './layouts/pictureFit';
 
 /** Where a slide's photo sits, as drawn. */
 export type Arrangement = 'photo left' | 'photo right' | 'photo band at the top' | 'photo band at the bottom' | 'photo over the whole slide' | 'photo under a text card' | 'several photos' | 'small photo' | 'no photo';
@@ -140,6 +141,8 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
     for (const to of VARIETY_TARGETS) {
       if (to === sp.layout || imagesNeeded(to) !== 1 || imageSlotsOf(to).length !== 1) continue;
       if (TEXT_OVER_PICTURE.includes(to) && isScreenshot(pic)) continue;
+      // Round BB: the card and the band at the top check the photo's faces and subject: on a picture that cannot be read they are not tried (in plain words, why)
+      if ((to === 'photo-card' || to === BLEED_LAYOUT) && !(await pictureReadable(ref))) { say(to, (to === 'photo-card' ? CARD_UNREAD : BLEED_WHY.unread).replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase())); continue; }
       const f = fieldsFor(base, to, look1);
       if (!f || !keepsText(base.fields, f)) { say(to, 'its words do not all fit this layout'); continue; }
       const looks: (0 | 1)[] = [];

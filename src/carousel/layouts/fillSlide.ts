@@ -117,7 +117,8 @@ export async function salientBox(src: string, fx = 0.5, fy = 0.5): Promise<UnitB
       out = { x0: r3(x0), y0: r3(y0), x1: r3(x1), y1: r3(y1) };
     }
   }
-  boxCache.set(key, out);
+  // Round BB: a picture that could not be read is not cached (read again next time); a box, or no box on a picture that was read, is
+  if (px) boxCache.set(key, out);
   return out;
 }
 

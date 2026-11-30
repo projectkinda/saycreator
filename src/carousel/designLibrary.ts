@@ -29,6 +29,7 @@ import { FACE_COVER, faceCoverOf, facesOf } from './faceFind';
 import { keepListNumbers } from './listNumbers';
 import { dedupeClosing } from './closingRepeat';
 import { parseRef } from './layouts/images';
+import { pictureReadable } from './layouts/pictureFit';
 import { measurePhotoContrast, repairChromeText, repairSideLabel, type PhotoContrastRole } from './photoContrast';
 import { namePass } from './pictureNames';
 import { heroPass, picturePass, screenshotPass, separatePictureRuns, type PictureSwap } from './picturePass';
@@ -1371,6 +1372,8 @@ export interface LibraryReport {
   photoVariety?: VarietyRow[];
   /** Round AZ: how many passes the photo variety rule made (it measures the deck again after every pass that moved a slide, at most 4), and whether the last one moved nothing. */
   photoVarietyPasses?: { passes: number; settled: boolean };
+  /** Round BB: the slides whose picture could not be read when the deck was made, and what could not be checked on them (the card, the band at the top, faces and the subject). */
+  unreadPictures?: UnreadPicture[];
   /** Round R: the photo slides the code added (the writer made `slidesBefore` slides): where each is, its layout and its pictures. */
   photoSlidesAdded?: { count: number; slidesBefore: number; slides: PhotoSlideAdded[] };
   /** Round S: the slides the person removed and moved in Edit slides (slideEdit.ts). A redraw keeps it; a new deck has none. */
@@ -2307,6 +2310,8 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     }
   }
   for (const d of drawn.values()) adjustments.push(...d.adjustments);
+  // Round BB: every picture on a slide that could not be read: what the code could not check on it (said in the report and the notes)
+  const unreadPictures = await unreadPicturesOf(specs);
   // the script (the app's own slide types) the editor, the exports and the report use; the slides are drawn from the library
   const raw = { title: parsed.title || 'Carousel', brand: { handle }, slides: specs.map((s) => scriptSlideOf(s.layout, s.fields)) };
   let v = validateScriptText(JSON.stringify(raw), req.format);
@@ -2365,6 +2370,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     ...(rescueRows.length ? { pictureRescue: rescueRows } : {}),
     ...(varietyRows.length ? { photoVariety: varietyRows } : {}),
     ...(varietyPasses ? { photoVarietyPasses: varietyPasses } : {}),
+    ...(unreadPictures.length ? { unreadPictures } : {}),
     ...(repairs.length ? { repairs } : {}),
     ...(writes.length ? { writes } : {}),
     ...(pictureUse ? { pictureUse } : {}),
@@ -2377,11 +2383,27 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
   report.codeAdjustments.push(...restoreRows.map(restoreNote));
   report.codeAdjustments.unshift(...tr.trims.map(trimNote));
   designed.notes.push(...pictureSwaps.map((w) => `Pictures: slide ${w.slide} ${w.from} -> ${w.to} (${w.why})`));
+  designed.notes.push(...unreadPictures.map((u) => `Pictures: slide ${u.slide}: ${u.why}`));
   report.codeAdjustments.push(...repairs.map((r) => `slide ${r.slide}: ${r.from}${r.result === 'repaired' ? ' -> ' + r.to : ''} (${r.result}: ${r.failed.join('; ')})`));
   report.codeAdjustments.push(...pictureSwaps.filter((w) => w.why.startsWith('screenshot never') || w.why.startsWith('no picture left')).map((w) => `slide ${w.slide}: ${w.from} -> ${w.to} (${w.why})`));
   if (fp) designed.notes.push(...fp.swaps.map((w) => `Flavour: slide ${w.slide} ${w.from} -> ${w.to} (${w.why})${w.droppedOptional.length ? '; leaves out ' + w.droppedOptional.map((t) => '"' + t.slice(0, 24) + '"').join(', ') : ''}.`));
   designed.notes.push(...retries.map((r) => `Retry for slide ${r.slide}: ${r.refused ? r.reasons.join('; ').replace(/\.$/, '') : r.reasons.join('; ')}${r.refused ? `. The second answer was not used for it: ${r.refused}, so the slide kept its own words${r.keptAs ? ` (drawn as "${r.keptAs}")` : ''}` : ''}`), ...fallbacks.map((f) => `Slide ${f.slide} fell back to a ${f.level}: ${f.reason}`), ...adjustments);
   return { script, style: null, note: parsed.note, attempts: calls > 1 ? 2 : 1, ms, warnings: v.warnings, provider: p.id, designed };
+}
+
+/** Round BB: a slide whose picture could not be read when the deck was made. */
+export interface UnreadPicture { slide: number; picture: string; why: string }
+/** Round BB: the pictures on the slides that cannot be read, in plain words: the card and the band at the top were not used for them, and their faces and subject were not checked. */
+export async function unreadPicturesOf(specs: SlideSpec[]): Promise<UnreadPicture[]> {
+  const out: UnreadPicture[] = [];
+  for (const [i, sp] of specs.entries()) {
+    for (const ref of Object.values(sp.fields).filter((v): v is string => typeof v === 'string' && v.startsWith('picture:'))) {
+      if (await pictureReadable(ref)) continue;
+      const id = parseRef(ref)?.id ?? ref.slice(8).split('#')[0];
+      out.push({ slide: i + 1, picture: id, why: `the picture ${id} could not be read, so its faces and subject could not be checked (the photo card and the band at the top were not used for it)` });
+    }
+  }
+  return out;
 }
 
 /** The report notes for a preset's flavour swaps (shared by a new deck and by a style switch). */

@@ -7,11 +7,11 @@ import type { Layer } from '../image-engine/types';
 import type { DesignedSlide, Look } from './designed';
 import { cutsOf, layoutDef, LAYOUT_IDS, validateSlideContent, type Cut, type Fields, type LayoutId } from './layouts';
 import { bleedRefusal, drawOne, scriptSlideOf, slideProblems, stubPack, isObj, type Drawn, type LibraryReport, type SlideSpec } from './designLibrary';
-import { BLEED_LAYOUT, bleedPictureRefusal } from './photoTopBleed';
+import { BLEED_LAYOUT, BLEED_WHY, bleedPictureRefusal } from './photoTopBleed';
 import { cleanPaste, validateScriptText } from './script';
 import { imageSlotsOf, isImageKey, type PicInfo } from './layouts/images';
 import { placeOne, unusedPictures, usedIds, withoutImages } from './imagePlace';
-import { CARD_REFUSAL, cardRefused, cardSidesOf, noteCardSides, variantOfSide } from './photoCard';
+import { CARD_REFUSAL, CARD_UNREAD, cardRefused, cardSidesOf, noteCardSides, UNREAD_HOLD_MS, variantOfSide } from './photoCard';
 import { parseRef } from './layouts/images';
 import type { CarouselScript } from '../image-engine/carousel/types';
 import type { WriteProvider } from './writer';
@@ -162,13 +162,14 @@ export function galleryModel(lib: LibraryReport, look: Look, handle: string, i: 
     if (o && id === 'photo-card') {
       const pic = current ? spec.fields.image : picturesFor(lib.plan!.specs, look.images ?? [], i, id, cur.variant, true).fields?.image;
       const pid = parseRef(pic)?.id;
-      if (pid && cardRefused(pid, cardWords(o.fields))) return { ...base, enabled: false, fit: 'off' as const, reason: CARD_REFUSAL, alone: true };
+      const no = pid ? cardRefused(pid, cardWords(o.fields)) : undefined;
+      if (no) return { ...base, enabled: false, fit: 'off' as const, reason: no, alone: true };
     }
     // Round AW: photo-top-bleed on the picture a click would place: a stand-in, a screenshot, a 2:3 portrait, or a photo already refused for these words, cannot work (the reason says why)
     if (o && id === BLEED_LAYOUT && !current) {
       const pic = String((picturesFor(lib.plan!.specs, look.images ?? [], i, id, cur.variant, true).fields?.image) ?? '');
       const pid = parseRef(pic)?.id;
-      const why = pic ? bleedPictureRefusal(pic, (look.images ?? []).find((q) => q.id === pid)) ?? (pid ? BLEED_REFUSED.get(pid + '|' + cardWords(o.fields)) : undefined) : undefined;
+      const why = pic ? bleedPictureRefusal(pic, (look.images ?? []).find((q) => q.id === pid)) ?? (pid ? bleedRefused(pid + '|' + cardWords(o.fields)) : undefined) : undefined;
       if (why) return { ...base, enabled: false, fit: 'off' as const, reason: why };
     }
     const pics = noPicture ? picturesFor(lib.plan!.specs, look.images ?? [], i, id, cur.variant, true) : null;
@@ -279,7 +280,13 @@ export async function drawGalleryTile(lib: LibraryReport, look: Look, handle: st
 const TILE_REASONS = new Map<string, string>();
 export const tileRefusal = (i: number, layout: string, variant: 0 | 1): string | undefined => TILE_REASONS.get(i + '|' + layout + '|' + variant) || undefined;
 /** Round AW: photo-top-bleed refusals measured on a drawing, by picture and words (the picker then shows the tile as not fitting before it is drawn again). */
-const BLEED_REFUSED = new Map<string, string>();
+const BLEED_REFUSED = new Map<string, { why: string; until?: number }>();
+/** Round BB: a refusal of photo-top-bleed for a picture with these words; "could not be read" only for UNREAD_HOLD_MS (then the tile is offered again and a click reads it again). */
+const bleedRefused = (k: string): string | undefined => {
+  const r = BLEED_REFUSED.get(k);
+  if (r?.until !== undefined && Date.now() > r.until) { BLEED_REFUSED.delete(k); return undefined; }
+  return r?.why;
+};
 
 /** Round AR: the words a photo-card measurement is remembered under (the headline and the line on the card). */
 const cardWords = (f: Fields): string => `${String(f.headline ?? '').trim()}|${String(f.body ?? '').trim()}`;
@@ -375,7 +382,7 @@ async function choiceDraw(lib: LibraryReport, look: Look, handle: string, i: num
     const sides = await cardSidesOf(d.built, fields.image);
     const id = parseRef(fields.image)?.id;
     if (id) noteCardSides(id, cardWords(fields), sides);
-    if (sides && !sides.best) return { ok: false, reasons: [CARD_REFUSAL] };
+    if (sides && !sides.best) return { ok: false, reasons: [sides.unread ? CARD_UNREAD : CARD_REFUSAL] };
     if (sides?.best && !sides.ok[variant === 1 ? 'top' : 'bottom']) {
       const v2 = variantOfSide(sides.best);
       const d2 = await drawOne({ ...spec, ...(Object.keys(own).length ? { pin: own } : {}) }, v2, style, { handle, index: i, total: lib.plan.specs.length, cut, invert, density, ...(lib.grounds?.[i] != null ? { ground: lib.grounds[i]! } : {}) });
@@ -386,7 +393,7 @@ async function choiceDraw(lib: LibraryReport, look: Look, handle: string, i: num
   if (layout === BLEED_LAYOUT && layout !== cur.layout && typeof fields.image === 'string') {
     const id = parseRef(fields.image)?.id;
     const why = await bleedRefusal(d, fields.image, (look.images ?? []).find((q) => q.id === id));
-    if (id) { const k = id + '|' + cardWords(fields); if (why) BLEED_REFUSED.set(k, why); else BLEED_REFUSED.delete(k); }
+    if (id) { const k = id + '|' + cardWords(fields); if (why) BLEED_REFUSED.set(k, why === BLEED_WHY.unread ? { why, until: Date.now() + UNREAD_HOLD_MS } : { why }); else BLEED_REFUSED.delete(k); }
     if (why) return { ok: false, reasons: [why] };
   }
   return { ok: true, cur, layout, fields, variant, invert, spec, own, d, style };

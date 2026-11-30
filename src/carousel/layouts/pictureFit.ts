@@ -33,7 +33,8 @@ export function containRect(slot0: Slot, ref: PicRef, rx = 0): Slot {
   return { x: slot.x + (slot.w - w) / 2, y: slot.y + (slot.h - h) / 2, w, h };
 }
 const pixCache = new Map<string, { w: number; h: number; d: Uint8ClampedArray } | null>();
-/** The pixels of a project picture, at most 400 px on its long side (cached per picture). Null when it cannot be read. */
+/** The pixels of a project picture, at most 400 px on its long side (cached per picture). Null when it cannot be read. Round BB: a failed read is not cached, so the next call reads
+ * again (a picture still loading, or a resolver set later, is read once it can be); a successful read stays cached. */
 export async function photoPixels(src: string): Promise<{ w: number; h: number; d: Uint8ClampedArray } | null> {
   const key = src.split('#')[0];
   if (pixCache.has(key)) return pixCache.get(key)!;
@@ -55,9 +56,11 @@ export async function photoPixels(src: string): Promise<{ w: number; h: number; 
   } catch {
     out = null;
   }
-  pixCache.set(key, out);
+  if (out) pixCache.set(key, out);
   return out;
 }
+/** Round BB: whether a project picture can be read (its pixels): the photo card and the band at the top cannot check a face or the subject of a picture that cannot. */
+export const pictureReadable = async (src: string): Promise<boolean> => !!(await photoPixels(src));
 const cache = new Map<string, string | null>();
 /** The average colour of the outer ring of a project picture (about 2% of its size), as #rrggbb; null when the picture cannot be read. */
 export async function edgeColour(src: string): Promise<string | null> {
@@ -91,6 +94,7 @@ export async function edgeColour(src: string): Promise<string | null> {
   } catch {
     out = null;
   }
-  cache.set(key, out);
+  // Round BB: a failed read is not cached (read again next time); a colour is
+  if (out) cache.set(key, out);
   return out;
 }

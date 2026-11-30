@@ -170,6 +170,9 @@ export function facesOf(src: string): Promise<FaceBox[] | null> {
   if (!p) {
     p = (override ? override(src) : find(src)).catch(() => null);
     cache.set(key, p);
+    // Round BB: no answer (the picture could not be read, or no model yet) is not kept: the next call asks again; faces found (or none found) are kept
+    const mine = p;
+    void p.then((v) => { if (v === null && cache.get(key) === mine) cache.delete(key); });
   }
   return p;
 }
