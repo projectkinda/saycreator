@@ -1123,6 +1123,7 @@ export function trimNote(t: Trim): string {
   if (t.field === 'closing cta') return t.from ? `slide ${t.slide}: the closing button "${t.from}" was not the call to action the text asks for, so the code used "${t.to}".` : `slide ${t.slide}: the closing had no call to action, so the code made it "${t.to}".`;
   if (t.field === 'button phrase') return `slide ${t.slide}: the button "${t.from}" was only the start of what your text asks ("${t.to}"), so the code used "${t.to}".`;
   if (t.field === 'button repeat') return `slide ${t.slide}: the button${t.from.includes(' / ') ? 's' : ''} "${t.from.split(' / ').join('" and "')}" only repeated the start of the words above or below, so they are shown once (${t.to === 'statement-card' ? 'the closing has no button now' : 'one button is left'}); every word is still on the slide.`;
+  if (t.field === 'closing words') return `slide ${t.slide}: the writer split your sentence between the button and the line under it and left out "${t.from.split(' ').join('", "')}", so the code shows that part as one line in the order of your text, with every word: "${t.to}"${/[.!?…]$/.test(t.to) ? '' : '.'}`;
   if (t.field === 'list number twice') return `slide ${t.slide} showed its list number twice (in its number field and in front of the headline), so the code kept the one in front: "${t.to}".`;
   if (t.field === 'list number') return t.to ? (/^\d+$/.test(t.to) ? `slide ${t.slide} is item ${t.to} of the numbered list in your text, so the code shows its number ${t.to}.` : `slide ${t.slide} is an item of the numbered list in your text, so the code put its number in front: "${t.to}".`) : `slide ${t.slide} is item ${t.max} of the numbered list in your text, but its number would make the headline too long for this layout, so it is shown without it.`;
   if (t.field === 'closing caption') return t.to === t.from ? `slide ${t.slide}: the line under the closing headline, "${t.from}", is now the card's caption, whole: nothing of it was cut.` : `slide ${t.slide}: the line under the closing headline, "${t.from}", is ${t.from.length} letters, longer than the ${t.max} a card's caption holds, so it is shown cut at a word: "${t.to}" (the words after it are not on the slide).`;
@@ -2181,10 +2182,15 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
   }
   // Round AT: a closing button that only repeats the start of the headline or of a line: the words show once, in the text (closingRepeat.ts); the person's own script is kept
   if (!own) {
-    const cr = dedupeClosing(specs);
+    // Round BG: with the text, a button and its line that are one clause of it are joined (a word the writer dropped comes back), never read in a worse order
+    const cr = dedupeClosing(specs, req.text);
     if (cr.changed) {
       specs = cr.specs;
       tr.trims.push({ slide: cr.changed.slide, field: 'button repeat', from: cr.changed.buttons.join(' / '), to: cr.changed.to, max: 0 });
+      if (cr.changed.restored?.length) {
+        const f = specs[cr.changed.slide - 1].fields;
+        tr.trims.push({ slide: cr.changed.slide, field: 'closing words', from: cr.changed.restored.join(' '), to: String(f.caption ?? f.sub ?? ''), max: 0 });
+      }
       ({ out: drawn, rot } = await drawAll());
     }
   }

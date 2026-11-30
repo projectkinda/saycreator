@@ -60,7 +60,7 @@ export function textSizesOf(layers: unknown[]): { role: string; size: number; wo
 
 // Round M: the words and the visible text live in ../carousel/sourceCheck (the page uses them too); re-exported here so every import keeps working.
 export { wordsOfText, visibleTextOf } from '../carousel/sourceCheck';
-import { sourceNotOnSlidesOf, visibleTextOf, wordsOfText } from '../carousel/sourceCheck';
+import { inPartNote, sentencesInPartOf, sourceNotOnSlidesOf, visibleTextOf, wordsOfText } from '../carousel/sourceCheck';
 /**
  * The wording check (measure only: the slides are never changed): every visible word of every slide is compared with the words of the source text. `wordsNotInSource` are the words the slides show
  * that the text does not have, `slidesWithChangedWording` the slide numbers (1-based) that show at least one, `matchPercent` the share of visible words that are in the source.
@@ -175,7 +175,8 @@ export async function buildReport(o: ReportOptions): Promise<{ json: string; com
       ...(libraryLayoutOf(o.doc, i)
         ? { layout: libraryLayoutOf(o.doc, i), drawnBy: 'layout library' }
         : { layout: s.layout, rule: s.rule, palette: s.palette, because: s.because }),
-      notes: ((s as unknown as { notes?: string[] }).notes ?? []).slice(0, 6),
+      // Round BG: the closing of a library deck that shows a sentence of the text only in part says which words are missing or out of order
+      notes: [...((s as unknown as { notes?: string[] }).notes ?? []).slice(0, 6), ...(libraryLayoutOf(o.doc, i) && i === composed.slides.length - 1 ? sentencesInPartOf(o.doc.topic ?? '', visibleTextOf((s as unknown as { plan?: { layers?: unknown[] } }).plan?.layers ?? [])).map(inPartNote) : [])],
       checks: rendered[i].lint.map((l) => ({ id: l.id, label: l.label, pass: l.pass, ...(l.warn ? { warn: true } : {}), reason: l.reason, ...(l.measured !== undefined ? { measured: l.measured, limit: l.limit } : {}) })),
       failedChecks: rendered[i].lint.filter((l) => !l.pass).map((l) => l.id),
       warnings: rendered[i].warnings.slice(0, 6),

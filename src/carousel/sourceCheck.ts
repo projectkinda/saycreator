@@ -34,6 +34,31 @@ function inOrder(a: string[], b: string[]): number {
   return prev[b.length];
 }
 
+/** Round BG: the words of `a` that are NOT part of its longest in-order run in `b` (missing from `b`, or out of their order there), in `a`'s order. */
+function notInOrder(a: string[], b: string[]): string[] {
+  const t = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) t[i][j] = a[i - 1] === b[j - 1] ? t[i - 1][j - 1] + 1 : Math.max(t[i - 1][j], t[i][j - 1]);
+  const used = new Set<number>();
+  for (let i = a.length, j = b.length; i > 0 && j > 0; ) {
+    if (a[i - 1] === b[j - 1]) { used.add(i - 1); i--; j--; } else if (t[i - 1][j] >= t[i][j - 1]) i--; else j--;
+  }
+  return a.filter((_, i) => !used.has(i));
+}
+/**
+ * Round BG: the sentences of the text that a slide shows only in part: at least half of the sentence's words are on the slide in order, but not all of them. Each with the words that are not
+ * (missing, or out of their order). Measure only.
+ */
+export function sentencesInPartOf(source: string, slideText: string): { sentence: string; missing: string[] }[] {
+  const sw = wordsOfText(slideText);
+  return sentencesOf(source).flatMap((s) => {
+    const ws = wordsOfText(s);
+    const missing = notInOrder(ws, sw);
+    return missing.length && ws.length - missing.length >= Math.ceil(ws.length / 2) ? [{ sentence: s, missing }] : [];
+  });
+}
+/** Round BG: the plain note for a slide that shows a sentence only in part. */
+export const inPartNote = (r: { sentence: string; missing: string[] }): string => `Your sentence "${r.sentence}" is not on this slide word for word: "${r.missing.join('", "')}" ${r.missing.length === 1 ? 'is' : 'are'} missing or out of the order of your text.`;
+
 /** A sentence is on a slide when at least this share of its words appears on ONE slide, in order. */
 export const ON_SLIDE_SHARE = 0.8;
 
