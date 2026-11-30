@@ -231,11 +231,13 @@ export const PLATE_AIR = { across: 12, along: 18 };
  * Round AY: the plate behind a text element (the Round T / V repairs: a side label, the page chrome): centred on the text's ink with equal air above and below and on both ends; `fallback` (the
  * builder's estimate) when the ink cannot be measured. A rotated text (a side label) gets its air turned with it.
  */
-export function plateAround(el: string, fallback: Box): Box {
+export function plateAround(el: string, fallback: Box, minAlong = 0): Box {
   const ink = inkBoxOfText(el);
   if (!ink) return fallback;
   const rotated = /rotate\(-90\)/.test(el.slice(0, el.indexOf('>')));
-  const ax = rotated ? PLATE_AIR.across : PLATE_AIR.along, ay = rotated ? PLATE_AIR.along : PLATE_AIR.across;
+  // `minAlong`: the plate is at least this long along the text, still centred on the ink (a side label's plate covers the whole stretch its contrast is read on)
+  const along = Math.max(0, (minAlong - ((rotated ? ink.h : ink.w) + 2 * PLATE_AIR.along)) / 2);
+  const ax = rotated ? PLATE_AIR.across : PLATE_AIR.along + along, ay = rotated ? PLATE_AIR.along + along : PLATE_AIR.across;
   return { x: ink.x - ax, y: ink.y - ay, w: ink.w + 2 * ax, h: ink.h + 2 * ay };
 }
 
@@ -259,8 +261,8 @@ export async function repairSideLabel(b: Pick<Built, 'layers' | 'svg'> & { image
   const withInk = (ink: string) => el.replace(/fill="#[0-9A-Fa-f]{6}"/, `fill="${ink}"`);
   const plate = (ink: string, a: number) => {
     const light = (lumOfHex(ink) ?? 0) > 0.18;
-    // Round AY: centred on the label's ink, as the chrome plate (plateAround); the estimate stays the fallback
-    const p = plateAround(el, { x: label.box.x - 10, y: label.box.y - 12, w: label.box.w + 20, h: label.box.h + 24 });
+    // Round AY: centred on the label's ink, as the chrome plate (plateAround), and as long as before (the stretch the label's contrast is read on: label.box); the estimate is the fallback
+    const p = plateAround(el, { x: label.box.x - 10, y: label.box.y - 12, w: label.box.w + 20, h: label.box.h + 24 }, label.box.h + 24);
     return `<rect data-role="side-label-plate" x="${Math.round(p.x)}" y="${Math.round(p.y)}" width="${Math.round(p.w)}" height="${Math.round(p.h)}" rx="${Math.round(p.w / 2)}" fill="${light ? '#000000' : '#FFFFFF'}" fill-opacity="${a}"/>`;
   };
   const tries: { svg: string; repair: string }[] = [];
