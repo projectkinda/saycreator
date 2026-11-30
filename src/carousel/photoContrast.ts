@@ -194,6 +194,51 @@ export function photoContrastSentence(m: PhotoContrastReading): string {
   return `Text over the picture, measured on the slide as drawn (${LIGHT_PERCENTILE}th percentile of the pixels behind light text, ${100 - LIGHT_PERCENTILE}th behind dark text): ${m.roles.map(part).join('; ')}.`;
 }
 
+// ----- Round AY: plates centred on the text's ink -----
+let inkCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
+const inkG = () => (inkCtx ??= typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(8, 8).getContext('2d') : document.createElement('canvas').getContext('2d'));
+const unescXml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+/**
+ * Round AY: the ink box of an SVG text element: the bounds of its glyphs as the loaded font draws them (canvas measureText: actual bounding box left, right, ascent and descent), placed by its
+ * x / y and text-anchor, or by a `translate(cx cy) rotate(-90)` transform (a side label). In slide pixels; null when it cannot be measured (no canvas, an empty text).
+ */
+export function inkBoxOfText(el: string): Box | null {
+  const open = el.slice(0, el.indexOf('>') + 1);
+  const attr = (n: string) => new RegExp(`\\s${n}="([^"]*)"`).exec(open)?.[1];
+  const text = unescXml(el.replace(/<[^>]+>/g, ''));
+  const size = Number(attr('font-size'));
+  const family = attr('font-family');
+  if (!text.trim() || !size || !family) return null;
+  const g = inkG();
+  if (!g) return null;
+  g.font = `${attr('font-weight') ?? '400'} ${size}px "${family}"`;
+  const anchor = attr('text-anchor') ?? 'start';
+  g.textAlign = anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left';
+  const m = g.measureText(text);
+  // along the text (u) and across it (v, down from the baseline)
+  const u0 = -m.actualBoundingBoxLeft, u1 = m.actualBoundingBoxRight, v0 = -m.actualBoundingBoxAscent, v1 = m.actualBoundingBoxDescent;
+  if (!(u1 > u0) || !(v1 > v0)) return null;
+  const tr = /translate\(\s*([-\d.]+)[ ,]+([-\d.]+)\s*\)\s*rotate\(-90\)/.exec(attr('transform') ?? '');
+  // rotated -90: along the text is up the slide, across it is to the right
+  if (tr) return { x: Number(tr[1]) + v0, y: Number(tr[2]) - u1, w: v1 - v0, h: u1 - u0 };
+  const x = Number(attr('x')), y = Number(attr('y'));
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x: x + u0, y: y + v0, w: u1 - u0, h: v1 - v0 };
+}
+/** Round AY: the air around the ink inside a plate: across the text and along it (equal on both sides). */
+export const PLATE_AIR = { across: 12, along: 18 };
+/**
+ * Round AY: the plate behind a text element (the Round T / V repairs: a side label, the page chrome): centred on the text's ink with equal air above and below and on both ends; `fallback` (the
+ * builder's estimate) when the ink cannot be measured. A rotated text (a side label) gets its air turned with it.
+ */
+export function plateAround(el: string, fallback: Box): Box {
+  const ink = inkBoxOfText(el);
+  if (!ink) return fallback;
+  const rotated = /rotate\(-90\)/.test(el.slice(0, el.indexOf('>')));
+  const ax = rotated ? PLATE_AIR.across : PLATE_AIR.along, ay = rotated ? PLATE_AIR.along : PLATE_AIR.across;
+  return { x: ink.x - ax, y: ink.y - ay, w: ink.w + 2 * ax, h: ink.h + 2 * ay };
+}
+
 /** The strongest plate behind a side label (Round T repair): a soft panel in the colour opposite the label's ink, never more opaque than this. */
 export const PLATE_MAX = 0.6;
 const PLATES = [0.3, 0.45, PLATE_MAX];
@@ -214,7 +259,8 @@ export async function repairSideLabel(b: Pick<Built, 'layers' | 'svg'> & { image
   const withInk = (ink: string) => el.replace(/fill="#[0-9A-Fa-f]{6}"/, `fill="${ink}"`);
   const plate = (ink: string, a: number) => {
     const light = (lumOfHex(ink) ?? 0) > 0.18;
-    const p = { x: label.box.x - 10, y: label.box.y - 12, w: label.box.w + 20, h: label.box.h + 24 };
+    // Round AY: centred on the label's ink, as the chrome plate (plateAround); the estimate stays the fallback
+    const p = plateAround(el, { x: label.box.x - 10, y: label.box.y - 12, w: label.box.w + 20, h: label.box.h + 24 });
     return `<rect data-role="side-label-plate" x="${Math.round(p.x)}" y="${Math.round(p.y)}" width="${Math.round(p.w)}" height="${Math.round(p.h)}" rx="${Math.round(p.w / 2)}" fill="${light ? '#000000' : '#FFFFFF'}" fill-opacity="${a}"/>`;
   };
   const tries: { svg: string; repair: string }[] = [];
@@ -252,8 +298,9 @@ export async function repairChromeText(b: Pick<Built, 'layers' | 'svg'> & { imag
   const layersIn = (ink: string) => (b.layers as unknown as TextLayer[]).map((l) => (l === layer ? { ...l, style: { ...l.style, color: ink } } : l)) as unknown as Built['layers'];
   const read = async (svg: string, ink: string) => (await measurePhotoContrast({ ...b, svg, layers: layersIn(ink) })).roles.find((r) => r.role === 'recurring' && r.text === key);
   const withInk = (ink: string) => el.replace(/fill="#[0-9A-Fa-f]{6}"/, `fill="${ink}"`);
-  // the text's own box, from its layer (the builder's estimate), with a little air
-  const box = { x: layer.x - 12, y: layer.y - 6, w: layer.width + 24, h: layer.height + 12 };
+  // Round AY: the plate is centred on the text's INK (its glyphs as drawn), with equal air above and below and on both ends (it was the builder's estimated line box: the text sat high, and
+  // off to one side); the estimate stays the fallback when the glyphs cannot be measured
+  const box = plateAround(el, { x: layer.x - 12, y: layer.y - 6, w: layer.width + 24, h: layer.height + 12 });
   const plate = (ink: string, a: number) => {
     const light = (lumOfHex(ink) ?? 0) > 0.18;
     return `<rect data-role="chrome-plate" x="${Math.round(box.x)}" y="${Math.round(box.y)}" width="${Math.round(box.w)}" height="${Math.round(box.h)}" rx="${Math.round(box.h / 2)}" fill="${light ? '#000000' : '#FFFFFF'}" fill-opacity="${a}"/>`;
