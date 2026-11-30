@@ -52,9 +52,11 @@ async function deck(page: Page, o: { cap: boolean }) {
     };
     const pics: Record<string, string> = { p1: scene(1600, 2400, 0.55), p2: scene(1600, 2400, 0.6), p3: scene(2400, 1600, 0.6), p4: scene(1600, 2400, 0.6), p5: scene(1600, 2400, 0.5) };
     const FA: any = await import('/src/reference/faithful.ts');
-    FA.setPictureResolver(async (ref: string) => pics[ref.slice(8).split('#')[0]] ?? null);
     const DL: any = await import('/src/carousel/designLibrary.ts'); const PR: any = await import('/src/carousel/presets.ts'); const SC: any = await import('/src/carousel/sourceCheck.ts'); const PV: any = await import('/src/carousel/photoVariety.ts');
     const fonts: any = await import('/src/image-engine/fonts.ts'); await fonts.loadFonts();
+    // Round BA: the stand-ins are set after the design code is loaded: it loads the photo library, which sets its own resolver when it loads; set before, the stand-ins were replaced
+    // whenever the page had not loaded the photo library yet, every picture read failed (and stayed failed in the picture caches), and the card was placed without seeing the photo
+    FA.setPictureResolver(async (ref: string) => pics[ref.slice(8).split('#')[0]] ?? null);
     PV.familyCapRule.on = cap;
     try {
       let calls = 0;
@@ -63,9 +65,10 @@ async function deck(page: Page, o: { cap: boolean }) {
       const out = await DL.designLibraryDeck({ text: TEXT, slides: 7, tone: 'clear', format: 'carousel', keepEverySentence: true }, look, '', p, new AbortController().signal);
       const lib = out.designed.library;
       const texts = lib.plan.specs.map((_: any, i: number) => SC.visibleTextOf(out.designed.slides[String(i)]?.built?.layers ?? []));
-      const fams = lib.plan.specs.map((s: any, i: number) => { const b = out.designed.slides[String(i)]?.built; return b?.images?.length ? PV.familyOf(PV.arrangementOf(s.layout, b.images)) : null; });
+      const arr = lib.plan.specs.map((s: any, i: number) => { const b = out.designed.slides[String(i)]?.built; return b?.images?.length ? PV.arrangementOf(s.layout, b.images) : null; });
+      const fams = arr.map((a: string | null) => (a ? PV.familyOf(a) : null));
       (window as any).__deck = { lib, look };
-      return { calls, layouts: lib.layouts, fams, rows: lib.photoVariety ?? [], notes: out.designed.notes as string[], miss: SC.sourceNotOnSlidesOf(TEXT, texts).count };
+      return { calls, layouts: lib.layouts, arr, fams, rows: lib.photoVariety ?? [], notes: out.designed.notes as string[], miss: SC.sourceNotOnSlidesOf(TEXT, texts).count };
     } finally { PV.familyCapRule.on = true; }
   }, { TEXT, FIRST, IMAGES, cap: o.cap });
 }
@@ -85,9 +88,13 @@ test('AWV1 the real deck: 4 side splits of 5 photo slides is over the limit (3);
   expect(moved[0].to).not.toBeNull();
   expect(moved[0].why).toMatch(/^4 of the deck's 5 photo slides had the side split \(at most 3\): now the .+, every word kept$/);
   expect(r.notes.some((n: string) => n.includes(moved[0].why))).toBe(true);
-  // the slide that moved: of the side-split slides that can move with every word kept (slides 4 and 7 carry their list number in a number field the other layouts do not have),
-  // the change that leaves the fewest pairs in a row of one family, the earlier slide on a tie
-  expect(moved[0].slide).toBe(2);
+  // the slide that moved: of the side-split slides that can move with every word kept and a good home for the photo, the change that leaves the fewest pairs in a row of one family,
+  // the earlier slide on a tie. Round BA: slide 2 cannot move: its move to photo-card shifts the deck's look rotation and flips slide 5 to "photo right" next to slide 4 (the knock-on
+  // refusal of Round AZ); slide 4's card would cover its photo's subject at the top and at the bottom; slide 5 moves (1 pair left in a row of one family, slide 7 would leave 2)
+  expect(moved[0].slide).toBe(5);
+  // Round BA: the reason for the change: no two neighbouring slides with the photo on the same side
+  const same = r.arr.map((a: string | null, k: number) => (k > 0 && a && a === r.arr[k - 1] ? `${k}-${k + 1}: ${a}` : '')).filter(Boolean);
+  expect(same, r.arr.join(' | ')).toEqual([]);
   expect(r.miss).toBe(0);
 });
 
