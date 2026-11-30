@@ -22,6 +22,8 @@ export type Arrangement = 'photo left' | 'photo right' | 'photo band at the top'
 export const VARIETY_TARGETS = [...SHAPE_TARGETS.filter((l) => l !== 'list-under-band' && l !== 'list-beside-picture'), 'photo-card'];
 /** Round AX B: the plain names of the two layouts a reason is given for. */
 const NAME: Record<string, string> = { 'photo-card': 'photo with a text card', 'photo-top-bleed': 'photo to the top edge' };
+/** Round AZ: the most passes the variety rule makes (each measures the deck again after the moves of the one before). */
+export const VARIETY_PASSES = 4;
 /** Round AR: the rule is on (a switch for before/after comparisons; the app never turns it off). */
 export const photoVarietyRule = { on: true };
 /** Round AW: the deck-wide part of the rule is on (a switch for before/after comparisons; the app never turns it off). */
@@ -59,19 +61,25 @@ const picsOf = (b: Built | null) => (b?.images ?? []).map((p, k) => { const f = 
  * The pass. `specs` are the slides with the pictures the placement gave them (after the photo-shape step and the rescue). Returns the new slides, the swaps for the notes and one row per
  * slide it looked at.
  */
-export async function varietyPass(specs0: SlideSpec[], look: Look, draw: VarietyDraw, rotate: ShapeRotate): Promise<{ specs: SlideSpec[]; swaps: PictureSwap[]; rows: VarietyRow[] }> {
+export async function varietyPass(specs0: SlideSpec[], look: Look, draw: VarietyDraw, rotate: ShapeRotate): Promise<{ specs: SlideSpec[]; swaps: PictureSwap[]; rows: VarietyRow[]; passes: number; settled: boolean }> {
   let specs = specs0.map((s) => ({ ...s }));
-  const swaps: PictureSwap[] = [];
-  const rows: VarietyRow[] = [];
+  let swaps: PictureSwap[] = [];
+  let rows: VarietyRow[] = [];
   const pics = (look.images ?? []) as PicInfo[];
-  if (!photoVarietyRule.on || !pics.length || specs.length < 2) return { specs, swaps, rows };
-  // the arrangement of every slide as the deck draws it now
-  const arr: Arrangement[] = [];
+  if (!photoVarietyRule.on || !pics.length || specs.length < 2) return { specs, swaps, rows, passes: 0, settled: true };
   const varOf = (deck: SlideSpec[], i: number) => (deck[i].pin?.variant ?? rotate(deck).variants[i] ?? 0) as 0 | 1;
-  for (let i = 0; i < specs.length; i++) {
-    const b = usedIds(specs[i].fields).length ? await draw(specs[i], i, varOf(specs, i), specs) : null;
-    arr.push(b ? arrangementOf(specs[i].layout, b.images) : 'no photo');
-  }
+  // the arrangement of every slide as the deck draws it now (Round AZ: measured again at the start of every pass: a move shifts the deck's look rotation, so other slides may change look)
+  let arr: Arrangement[] = [];
+  const measure = async () => {
+    const out: Arrangement[] = [];
+    for (let i = 0; i < specs.length; i++) {
+      const b = usedIds(specs[i].fields).length ? await draw(specs[i], i, varOf(specs, i), specs) : null;
+      out.push(b ? arrangementOf(specs[i].layout, b.images) : 'no photo');
+    }
+    arr = out;
+  };
+  /** Round AZ: the neighbouring pairs of a deck's arrangements that are the same (photo slides only), by the second slide of each pair. */
+  const samePairs = (a: Arrangement[]) => a.map((x, k) => (k > 0 && x !== 'no photo' && x === a[k - 1] ? k : -1)).filter((k) => k > 0);
   /** Why a slide may not move (the person's choice, a screenshot, several photos), or its one picture and the reference in its slot. */
   const movable = (i: number): { pic: PicInfo; ref: string } | string => {
     const sp = specs[i];
@@ -90,12 +98,12 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
    */
   // Round AX B: `why` collects, for a slide that cannot move, why its moves to photo-card and photo-top-bleed (the other families) did not work, in plain words; `num` on a move is the
   // list number the move put in front of the headline (the slide's "num" field, on a layout with no number field)
-  const findMove = async (i: number, pic: PicInfo, ref: string, accept: (got: Arrangement) => boolean, why?: string[]): Promise<{ spec: SlideSpec; arrangement: Arrangement; num?: string } | null> => {
+  const findMove = async (i: number, pic: PicInfo, ref: string, accept: (got: Arrangement) => boolean, why?: string[]): Promise<{ spec: SlideSpec; arrangement: Arrangement; after: Arrangement[]; num?: string } | null> => {
     const sp = specs[i];
     const say = (to: string, w: string) => { if (why && (to === 'photo-card' || to === BLEED_LAYOUT) && !why.some((x) => x.startsWith(NAME[to]))) why.push(`${NAME[to]}: ${w}`); };
     const numOf = (f: Fields): string | undefined => { const n = String(sp.fields.num ?? '').trim(); return /^\d{1,2}$/.test(n) && !('num' in f) && String(f.headline ?? f.title ?? '').startsWith(`${n}. `) ? n : undefined; };
     const rot0 = rotate(specs);
-    const tryOne = async (spec: SlideSpec, v: 0 | 1): Promise<{ spec: SlideSpec; arrangement: Arrangement } | null> => {
+    const tryOne = async (spec: SlideSpec, v: 0 | 1): Promise<{ spec: SlideSpec; arrangement: Arrangement; after: Arrangement[] } | null> => {
       const trial = specs.map((s, k) => (k === i ? spec : s));
       const rt = rotate(trial);
       if ([...rt.repeats.keys()].some((k) => !rot0.repeats.has(k))) return null; // a neighbour in the same layout, or a third use
@@ -105,7 +113,20 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
       if (got === 'no photo' || !accept(got)) return null;
       const fit = photoFitOf(picsOf(b), pic.id, spec.layout, v);
       if (!fit || !goodHome(fit, pic)) return null;
-      return { spec, arrangement: got };
+      // Round AZ: the move may shift the deck's look rotation: the other photo slides whose look changes are drawn in their new look, and a move that makes a NEW neighbouring pair with the
+      // same arrangement (the knock-on of the shift) is refused, so the next candidate is tried
+      const after = arr.slice();
+      after[i] = got;
+      for (let k = 0; k < trial.length; k++) {
+        if (k === i || arr[k] === 'no photo') continue;
+        const vNew = (trial[k].pin?.variant ?? rt.variants[k] ?? 0) as 0 | 1, vOld = (specs[k].pin?.variant ?? rot0.variants[k] ?? 0) as 0 | 1;
+        if (vNew === vOld) continue;
+        const bk = await draw(trial[k], k, vNew, trial);
+        after[k] = bk ? arrangementOf(trial[k].layout, bk.images) : 'no photo';
+      }
+      const before = new Set(samePairs(arr));
+      if (samePairs(after).some((k) => !before.has(k))) return null;
+      return { spec, arrangement: got, after };
     };
     // 1. the mirror look of its own layout
     const vm = (1 - varOf(specs, i)) as 0 | 1;
@@ -146,14 +167,34 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
     }
     return null;
   };
-  const move = (i: number, from: Arrangement, pick: { spec: SlideSpec; arrangement: Arrangement; num?: string }, why0: string) => {
+  let moved = false;
+  const move = (i: number, from: Arrangement, pick: { spec: SlideSpec; arrangement: Arrangement; after: Arrangement[]; num?: string }, why0: string) => {
     const sp = specs[i];
     const why = pick.num ? `${why0} (its list number ${pick.num} is now in front of the headline)` : why0;
     specs = specs.map((s, k) => (k === i ? pick.spec : s));
-    arr[i] = pick.arrangement;
+    // Round AZ: the whole deck as the move leaves it (the slides whose look the rotation shifted included)
+    arr = pick.after;
+    moved = true;
     swaps.push({ slide: i + 1, from: sp.layout, to: pick.spec.layout, why });
     rows.push({ slide: i + 1, from: { layout: sp.layout, arrangement: from }, to: { layout: pick.spec.layout, arrangement: pick.arrangement }, why });
   };
+  // Round AZ: the rule runs in passes: each pass measures the deck as drawn, then the neighbour rule and the deck-wide rule; a pass that moves a slide is followed by another, until one moves
+  // nothing, at most VARIETY_PASSES. When the cap is reached with the deck still moving, the best deck seen (the fewest neighbouring pairs with the same arrangement, then the fewest slides
+  // over the family limit) is kept.
+  const score = (a: Arrangement[]) => {
+    const photo = a.filter((x) => x !== 'no photo');
+    const cap = Math.ceil(photo.length / 2);
+    const over = photo.length >= 3 ? FAMILIES.reduce((n, f) => n + Math.max(0, photo.filter((x) => familyOf(x) === f).length - cap), 0) : 0;
+    return samePairs(a).length * 100 + over;
+  };
+  let passes = 0, settled = false;
+  let best: { specs: SlideSpec[]; swaps: number; rows: number; score: number } | null = null;
+  for (let pass = 1; pass <= VARIETY_PASSES; pass++) {
+    passes = pass;
+    await measure();
+    const sc = score(arr);
+    if (!best || sc < best.score) best = { specs, swaps: swaps.length, rows: rows.length, score: sc };
+    moved = false;
   // Round AR: no two neighbouring slides with the same arrangement (only the second of a pair changes)
   for (let i = 1; i < specs.length; i++) {
     const a = arr[i];
@@ -179,7 +220,7 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
       const fam = FAMILIES.find((f) => count(f) > cap);
       if (!fam) break;
       const why0 = `${count(fam)} of the deck's ${photo.length} photo slides had the ${fam} (at most ${cap})`;
-      let best: { i: number; pick: { spec: SlideSpec; arrangement: Arrangement; num?: string }; pairs: number } | null = null;
+      let bestMove: { i: number; pick: { spec: SlideSpec; arrangement: Arrangement; after: Arrangement[]; num?: string }; pairs: number } | null = null;
       // Round AX B: why each slide of the family could not move, in plain words (said when none of them can)
       const because: string[] = [];
       for (const i of photo.filter((k) => familyOf(arr[k]) === fam && !tried.has(k))) {
@@ -191,17 +232,32 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
         if (!pick) { because.push(`slide ${i + 1}: ${why.length ? why.join('; ') : 'no other look or layout shows this photo well with every word kept'}`); continue; }
         const after = arr.map((a, k) => (k === i ? pick.arrangement : a));
         const pairs = photo.slice(1).filter((k, j) => familyOf(after[k]) === familyOf(after[photo[j]])).length;
-        if (!best || pairs < best.pairs) best = { i, pick, pairs };
+        if (!bestMove || pairs < bestMove.pairs) bestMove = { i, pick, pairs };
       }
-      if (!best) {
+      if (!bestMove) {
         const k0 = photo.find((k) => familyOf(arr[k]) === fam)!;
         rows.push({ slide: k0 + 1, from: { layout: specs[k0].layout, arrangement: arr[k0] }, to: null, why: `${why0}; kept: none of them can move to another arrangement with every word kept and its photo shown well (${because.join('. ')})` });
         break;
       }
-      tried.add(best.i);
-      move(best.i, arr[best.i], best.pick, `${why0}: now the ${best.pick.arrangement}, every word kept`);
+      tried.add(bestMove.i);
+      move(bestMove.i, arr[bestMove.i], bestMove.pick, `${why0}: now the ${bestMove.pick.arrangement}, every word kept`);
     }
   }
-  return { specs, swaps, rows };
+    if (!moved) { settled = true; break; }
+  }
+  if (!settled) {
+    // the cap: the deck as the last pass left it, against the best deck seen
+    await measure();
+    if (best && best.score < score(arr)) {
+      specs = best.specs;
+      swaps = swaps.slice(0, best.swaps);
+      rows = rows.slice(0, best.rows);
+    }
+    rows.push({ slide: 0, from: { layout: '', arrangement: 'no photo' }, to: null, why: `the photo variety rule did not settle in ${VARIETY_PASSES} passes: the best deck it found is kept` });
+  }
+  // a slide kept for the same reason in several passes is said once
+  const seen = new Set<string>();
+  rows = rows.filter((r) => { const k = `${r.slide}|${r.why}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  return { specs, swaps, rows, passes, settled };
 }
 

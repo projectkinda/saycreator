@@ -1369,6 +1369,8 @@ export interface LibraryReport {
   pictureRescue?: RescueRow[];
   /** Round AR: the slides the photo-arrangement rule looked at (photoVariety.ts): what each showed, what it became (null: kept) and why. */
   photoVariety?: VarietyRow[];
+  /** Round AZ: how many passes the photo variety rule made (it measures the deck again after every pass that moved a slide, at most 4), and whether the last one moved nothing. */
+  photoVarietyPasses?: { passes: number; settled: boolean };
   /** Round R: the photo slides the code added (the writer made `slidesBefore` slides): where each is, its layout and its pictures. */
   photoSlidesAdded?: { count: number; slidesBefore: number; slides: PhotoSlideAdded[] };
   /** Round S: the slides the person removed and moved in Edit slides (slideEdit.ts). A redraw keeps it; a new deck has none. */
@@ -1713,7 +1715,7 @@ export async function applyPictureRescue(specs0: SlideSpec[], look: Look, style:
  * Round AR: no two neighbouring slides with the same photo arrangement (photoVariety.ts): measured on the slides as drawn, after the photo-shape step and the rescue (and again after a retry).
  * Only the second slide of a pair changes (its mirror look, then another layout that keeps every word); no model call.
  */
-export async function applyPhotoVariety(specs0: SlideSpec[], look: Look, style: LayoutStyle, handle: string, ctx?: CtaCtx): Promise<{ specs: SlideSpec[]; swaps: PictureSwap[]; rows: VarietyRow[] }> {
+export async function applyPhotoVariety(specs0: SlideSpec[], look: Look, style: LayoutStyle, handle: string, ctx?: CtaCtx): Promise<{ specs: SlideSpec[]; swaps: PictureSwap[]; rows: VarietyRow[]; passes?: number; settled?: boolean }> {
   if (!look.images?.length) return { specs: specs0, swaps: [], rows: [] };
   const placed = placeImages(specs0, deckRotation(specs0, look, style).variants, look.images);
   const vp = await varietyPass(placed, look, async (sp, i, v, deck) => {
@@ -1723,7 +1725,7 @@ export async function applyPhotoVariety(specs0: SlideSpec[], look: Look, style: 
     return d.built && !d.problems.length && !(await bleedRefusalOf(sp, d, look)) ? d.built : null;
   }, (deck) => deckRotation(deck, look, style));
   const moved = new Set(vp.swaps.map((w) => w.slide - 1));
-  return { specs: specs0.map((s, k) => (moved.has(k) ? vp.specs[k] : s)), swaps: vp.swaps, rows: vp.rows };
+  return { specs: specs0.map((s, k) => (moved.has(k) ? vp.specs[k] : s)), swaps: vp.swaps, rows: vp.rows, passes: vp.passes, settled: vp.settled };
 }
 /**
  * Round AW part 2: why photo-top-bleed cannot show this slide's photo (a plain sentence), or null: the photo rules (photoTopBleed.ts) on the slide as drawn, then the page chrome on the photo,
@@ -2025,11 +2027,13 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
   }
   // Round AR: no two neighbouring slides with the same photo arrangement (photoVariety.ts)
   let varietyRows: VarietyRow[] = [];
+  let varietyPasses: { passes: number; settled: boolean } | undefined;
   if (look.images?.length && photoVarietyRule.on) {
     const vr = await applyPhotoVariety(specs, look, style, handle, ctaCtx);
     specs = vr.specs;
     pictureSwaps.push(...vr.swaps);
     varietyRows = vr.rows;
+    varietyPasses = { passes: vr.passes ?? 0, settled: vr.settled ?? true };
   }
   let { out: drawn, rot } = await drawAll();
   const failing = () => new Map<number, string[]>([...drawn].filter(([, d]) => d.problems.length || !d.built).map(([i, d]) => [i, d.problems.length ? d.problems : ['it could not be drawn']]));
@@ -2112,6 +2116,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
         specs = vr.specs;
         pictureSwaps.push(...vr.swaps);
         varietyRows = [...varietyRows.filter((r) => !vr.rows.some((x) => x.slide === r.slide)), ...vr.rows].sort((a, b) => a.slide - b.slide);
+        varietyPasses = { passes: vr.passes ?? 0, settled: vr.settled ?? true };
       }
     }
     // Round R: the retry's answer gets the button check too, before a preset's card closing could carry its label as a caption
@@ -2359,6 +2364,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     ...(shapeRows.length ? { photoShape: shapeRows } : {}),
     ...(rescueRows.length ? { pictureRescue: rescueRows } : {}),
     ...(varietyRows.length ? { photoVariety: varietyRows } : {}),
+    ...(varietyPasses ? { photoVarietyPasses: varietyPasses } : {}),
     ...(repairs.length ? { repairs } : {}),
     ...(writes.length ? { writes } : {}),
     ...(pictureUse ? { pictureUse } : {}),
