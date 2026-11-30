@@ -6,7 +6,7 @@
 import type { Layer } from '../image-engine/types';
 import type { DesignedSlide, Look } from './designed';
 import { cutsOf, layoutDef, LAYOUT_IDS, validateSlideContent, type Cut, type Fields, type LayoutId } from './layouts';
-import { bleedRefusal, drawOne, scriptSlideOf, slideProblems, stubPack, isObj, type Drawn, type LibraryReport, type SlideSpec } from './designLibrary';
+import { bleedRefusal, drawOne, scriptSlideOf, settlePhotoContrast, slideProblems, stubPack, isObj, type Drawn, type LibraryReport, type PhotoContrastSlide, type SlideSpec } from './designLibrary';
 import { BLEED_LAYOUT, BLEED_WHY, bleedPictureRefusal } from './photoTopBleed';
 import { cleanPaste, validateScriptText } from './script';
 import { imageSlotsOf, isImageKey, type PicInfo } from './layouts/images';
@@ -298,8 +298,13 @@ export type SlideRedraw = { ok: true; slide: DesignedSlide; layout: string; spec
 export async function redrawLibrarySlide(lib: LibraryReport, look: Look, handle: string, i: number, ch: PickChoice & { fields?: Fields; accents?: string[] }): Promise<SlideRedraw> {
   const r = await choiceDraw(lib, look, handle, i, ch);
   if (!r.ok) return r;
-  const { cur, layout, fields, variant, invert, spec, own, d, style } = r;
+  const { cur, layout, fields, variant, invert, spec, own, d, style, contrast } = r;
   const built = d.built!;
+  // Round BH: the slide's contrast row and repair notes are the ones of THIS drawing (a row or a note of the slide before the redraw is not kept)
+  const n = i + 1;
+  const photoContrast = [...(lib.photoContrast ?? []).filter((x) => x.slide !== n), ...(contrast.row ? [contrast.row] : [])].sort((a, b) => a.slide - b.slide);
+  const repairNote = (x: string) => x.startsWith(`slide ${n}: `) && /reads on the picture \(/.test(x);
+  const codeAdjustments = [...(lib.codeAdjustments ?? []).filter((x) => !repairNote(x)), ...contrast.notes];
   // (a picture the person pinned stays pinned through any later redraw of the slide: the pin is merged, never replaced)
   // Round N: a layout the person chose in the Layout tab is theirs: the photo shape rule never moves it
   const pinObj = { ...cur.pin, ...ch.pin, variant, cut: d.cut, invert: d.invert ? invert || 'full' : false, ...own } as NonNullable<SlideSpec['pin']>;
@@ -316,14 +321,31 @@ export async function redrawLibrarySlide(lib: LibraryReport, look: Look, handle:
     densities: arr(lib.densities, d.density),
     plan: { ...lib.plan!, specs },
     redraws: (lib.redraws ?? 0) + 1,
+    photoContrast: photoContrast.length ? photoContrast : undefined,
+    codeAdjustments,
   };
   const slide: DesignedSlide = { pack: stubPack(style, 'library'), built: { svg: built.svg, layers: built.layers as Layer[], bg: built.fieldBg ?? style.palette.bg, ...(built.devices ? { devices: built.devices } : {}), ...(built.images ? { images: built.images } : {}) } };
   return { ok: true, slide, layout, spec: pinned, library, scriptSlide: scriptSlideOf(layout, fields) };
 }
 
 type ChoiceDrawn = { ok: true; cur: SlideSpec; layout: LayoutId; fields: Fields; variant: 0 | 1; invert: false | 'full' | 'tint'; spec: SlideSpec; own: { layout?: true; look?: true }; d: Drawn; style: LibraryReport['style'] };
-/** Round AL part 3: slide `i` with a choice applied and drawn, shared by the redraw and the gallery tiles (so a tile is exactly what a click gives). No model call. */
-async function choiceDraw(lib: LibraryReport, look: Look, handle: string, i: number, ch: PickChoice & { fields?: Fields; accents?: string[] }): Promise<ChoiceDrawn | { ok: false; reasons: string[] }> {
+/**
+ * Round AL part 3: slide `i` with a choice applied and drawn, shared by the redraw and the gallery tiles (so a tile is exactly what a click gives). No model call.
+ * Round BH: then the text over its picture is measured and repaired by the same pass a new deck and a whole-deck redraw run (settlePhotoContrast: the scrim, the side label, the Round V plate
+ * or other ink behind the page chrome, centred by Round AY): every one-slide path (a layout, variant, cut or invert pick, a picture moved, changed or removed, a text edit or rewrite, a
+ * picture added) draws and repairs the way the deck does. Only plates and ink change, never the layout. `contrast`: the slide's row (numbered as the slide) and its repair notes.
+ */
+async function choiceDraw(lib: LibraryReport, look: Look, handle: string, i: number, ch: PickChoice & { fields?: Fields; accents?: string[] }): Promise<(ChoiceDrawn & { contrast: { row: PhotoContrastSlide | null; notes: string[] } }) | { ok: false; reasons: string[] }> {
+  const r = await choiceDrawRaw(lib, look, handle, i, ch);
+  if (!r.ok) return r;
+  const slot: (Drawn | undefined)[] = [];
+  const layouts: string[] = [];
+  slot[i] = r.d;
+  layouts[i] = r.layout;
+  const st = await settlePhotoContrast(slot, layouts);
+  return { ...r, d: st.drawn[i] ?? r.d, contrast: { row: st.rows[0] ?? null, notes: st.notes } };
+}
+async function choiceDrawRaw(lib: LibraryReport, look: Look, handle: string, i: number, ch: PickChoice & { fields?: Fields; accents?: string[] }): Promise<ChoiceDrawn | { ok: false; reasons: string[] }> {
   if (!lib.plan) return { ok: false, reasons: ['This deck has no stored plan to draw from.'] };
   const style = lib.style; // the style the deck was drawn in (the person's overrides included)
   const cur = lib.plan.specs[i];
