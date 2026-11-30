@@ -240,11 +240,6 @@
       }
     },
     "devices": {
-      "insetCard": {
-        "page": "$page",
-        "margin": 28,
-        "radius": 40
-      },
       "italicAccent": true,
       "art": [
         {

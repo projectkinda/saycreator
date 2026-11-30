@@ -49,7 +49,9 @@ const setup = async (page: Page) => {
 const ref = (id: string, w: number, h: number) => `picture:${id}#w=${w}&h=${h}&fx=0.5&fy=0.5&z=1&k=p`;
 const PHOTO_LAYOUTS = ['headline-body-image', 'split-half', 'photo-cover', 'cover-art', 'art-side-text', 'photo-full-caption', 'title-over-photo', 'list-under-band', 'photo-card', 'photo-top-bleed'];
 
-test('AX-A1 style-5 on its card ground: every picture of every photo layout (both looks, a landscape and a portrait photo) is clipped to the inset card; none reaches the page outside it', async ({ page }) => {
+// Round AX 1b: style-5 has no inset card any more (its green ground fills the slide): AX-A1 and AX-A2 check that nothing is clipped and no white page shows; AX-A3 checks the card clip itself on
+// style-5 given its old card (28 px inset, radius 40) in the test, the only way a style draws one now.
+test('AX-A1 style-5 on its green ground: no inset card and no card clip; every photo layout (both looks, a landscape and a portrait photo) draws its pictures as on every other style; no white page shows at the slide\'s edges', async ({ page }) => {
   await setup(page);
   const r: any = await page.evaluate(async (LAYOUTS) => {
     const A = (window as any).__AX; const L: any = await import('/src/carousel/layouts/index.ts'); const IM: any = await import('/src/carousel/layouts/images.ts');
@@ -66,7 +68,7 @@ test('AX-A1 style-5 on its card ground: every picture of every photo layout (bot
       const clip = /<clipPath id="ic\d+"><rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" rx="(\d+)"\/><\/clipPath>/.exec(svg);
       out.push({ tag: `${id} ${pk} v${v}`, images, inside, clip: clip ? clip.slice(1).map(Number) : null, card: d.built.insetCard ?? null });
     }
-    // and on the slide as drawn: the page beside the card (x 10) stays the page colour where a side half or a band would run
+    // and on the slide as drawn: the slide's edges (where the white page of the old card showed) are the photo or the green ground
     const sp = (layout: string, v: 0 | 1, pk: string, w: number, h: number) => ({ layout, fields: { ...L.layoutDef(layout).samples.normal, image: `picture:${pk}#w=${w}&h=${h}&fx=0.5&fy=0.5&z=1&k=p` }, accents: [] });
     const px: any = {};
     for (const [tag, spec, v] of [['split-half left', sp('split-half', 1, 'port', 1600, 2400), 1], ['split-half right', sp('split-half', 0, 'port', 1600, 2400), 0], ['band at the top', sp('headline-body-image', 1, 'land', 2400, 1600), 1], ['whole slide', sp('title-over-photo', 0, 'port', 1600, 2400), 0]] as const) {
@@ -78,15 +80,15 @@ test('AX-A1 style-5 on its card ground: every picture of every photo layout (bot
   for (const x of r.out) {
     expect(x.problems, x.tag).toBeUndefined();
     expect(x.images, `${x.tag}: a picture`).toBeGreaterThan(0);
-    expect(x.inside, `${x.tag}: every picture inside the card's clip`).toBe(x.images);
-    expect(x.clip, x.tag).toEqual([28, 28, 1024, 1294, 40]);
-    expect(x.card, x.tag).toEqual({ x: 28, y: 28, w: 1024, h: 1294, rx: 40 });
+    expect(x.inside, `${x.tag}: no picture inside a card clip`).toBe(0);
+    expect(x.clip, x.tag).toBeNull();
+    expect(x.card, x.tag).toBeNull();
   }
-  // the page (white) outside the card is never covered by a photo
-  for (const [tag, pts] of Object.entries(r.px) as [string, number[][]][]) for (const p of pts) expect(p, `${tag}: the page outside the card`).toEqual([255, 255, 255]);
+  // no white page shows at the slide's edges: the photo or the green ground
+  for (const [tag, pts] of Object.entries(r.px) as [string, number[][]][]) for (const p of pts) expect(p, `${tag}: no white page at the edge`).not.toEqual([255, 255, 255]);
 });
 
-test('AX-A2 photo-top-bleed on style-5: on the card ground the photo runs to the card\'s top and side edges (the page stays white outside); on a white ground it runs to the slide\'s edges', async ({ page }) => {
+test('AX-A2 photo-top-bleed on style-5: on the green ground and on a white ground the photo runs to the slide\'s top and side edges (no inset card)', async ({ page }) => {
   await setup(page);
   const r: any = await page.evaluate(async () => {
     const A = (window as any).__AX;
@@ -100,14 +102,42 @@ test('AX-A2 photo-top-bleed on style-5: on the card ground the photo runs to the
   });
   const photo = (p: number[]) => !(p[0] > 240 && p[1] > 240 && p[2] > 240) && !(Math.abs(p[0] - 0x19) < 12 && Math.abs(p[1] - 0x70) < 12 && Math.abs(p[2] - 0x54) < 12);
   expect(r.card.ground).toBe('#197054');
-  expect(r.card.inset).toEqual({ x: 28, y: 28, w: 1024, h: 1294, rx: 40 });
-  // outside the card: the white page; just inside its top and side edges: the photo
-  for (const p of r.card.px.slice(0, 3)) expect(p).toEqual([255, 255, 255]);
-  for (const p of r.card.px.slice(3)) expect(photo(p), `photo at ${p}`).toBe(true);
+  expect(r.card.inset).toBeNull();
+  // the green ground draws no card: the photo runs to the slide's top and side edges
+  for (const p of r.card.px) expect(photo(p), `photo at ${p}`).toBe(true);
   // a white ground draws no card: the photo runs to the slide's edges
   expect(r.white.ground).toBe('#FFFFFF');
   expect(r.white.inset).toBeNull();
   for (const p of r.white.px) expect(photo(p), `photo at ${p}`).toBe(true);
+});
+
+test('AX-A3 the card clip itself: style-5 given its old inset card in the test (28 px inset, radius 40) clips every picture to the card, and the page outside stays white', async ({ page }) => {
+  await setup(page);
+  const r: any = await page.evaluate(async () => {
+    const A = (window as any).__AX; const L: any = await import('/src/carousel/layouts/index.ts');
+    const DL: any = await import('/src/carousel/designLibrary.ts');
+    const st0 = await A.style('style-5');
+    const st = { ...st0, deco: { ...st0.deco, insetCard: { page: '#FFFFFF', margin: 28, radius: 40 } } };
+    await A.use();
+    const out: any = {};
+    for (const [tag, layout, pk, w, h, v] of [['split-half left', 'split-half', 'port', 1600, 2400, 1], ['split-half right', 'split-half', 'port', 1600, 2400, 0], ['band at the top', 'headline-body-image', 'land', 2400, 1600, 1], ['whole slide', 'title-over-photo', 'port', 1600, 2400, 0], ['photo to the top edge', 'photo-top-bleed', 'land', 2400, 1600, 0]] as const) {
+      const spec = { layout, fields: { ...L.layoutDef(layout).samples.normal, image: `picture:${pk}#w=${w}&h=${h}&fx=0.5&fy=0.5&z=1&k=p` }, accents: [] };
+      const d = await DL.drawOne(spec, v, st, { handle: '@saycreator', index: 2, total: 9, cut: 'plain', invert: false, density: 'normal', ground: 0 });
+      const svg: string = d.built.svg;
+      const images = (svg.match(/<image /g) ?? []).length;
+      const inside = [...svg.matchAll(/<g clip-path="url\(#ic\d+\)">([\s\S]*?)<\/g>/g)].reduce((n, m) => n + (m[1].match(/<image /g) ?? []).length, 0);
+      const clip = /<clipPath id="ic\d+"><rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" rx="(\d+)"\/><\/clipPath>/.exec(svg);
+      out[tag] = { images, inside, clip: clip ? clip.slice(1).map(Number) : null, card: d.built.insetCard ?? null, px: await A.pixels(svg, [[10, 600], [1070, 600], [540, 10], [540, 1340], [6, 6]]) };
+    }
+    return out;
+  });
+  for (const [tag, x] of Object.entries(r) as [string, any][]) {
+    expect(x.images, tag).toBeGreaterThan(0);
+    expect(x.inside, `${tag}: every picture inside the card's clip`).toBe(x.images);
+    expect(x.clip, tag).toEqual([28, 28, 1024, 1294, 40]);
+    expect(x.card, tag).toEqual({ x: 28, y: 28, w: 1024, h: 1294, rx: 40 });
+    for (const p of x.px) expect(p, `${tag}: the page outside the card`).toEqual([255, 255, 255]);
+  }
 });
 
 test('AX-D1 style-5\'s accent is the italic face on its green and its white grounds (no marker bar), at 4.5:1 or better; style-3, whose accent device is not the italic, keeps the bar where its accent equals its text colour', async ({ page }) => {
