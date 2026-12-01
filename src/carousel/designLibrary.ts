@@ -361,7 +361,78 @@ export function styleFromPack(pack: StylePack | null | undefined): { style: Layo
   }
   const ov = applyOverrides(base, pack.overrides);
   notes.push(...ov.notes);
-  return { style: ov.style, notes };
+  // Round BL: the accent used as a FILL (buttons, step and checklist dots, markers, bars, chips, outlines) must be seen on the ground and on the card: last, so it holds for every way a
+  // style is built (a preset, a pack read from uploaded files, a style spec, and the person's own colours and brand, which reach the pack and its overrides before this point)
+  const ag = guardAccentFills(ov.style, pack.builtInAccents);
+  notes.push(...ag.notes);
+  return { style: ag.style, notes };
+}
+/** Round BL: the least an accent used as a fill needs against the ground and the card behind it (a non-text part), and text on the fill against it. */
+export const ACCENT_FILL_MIN = 3;
+export const ON_ACCENT_MIN = 4.5;
+type GroundTokens = { bg: string; text: string; muted: string; accent: string; surface: string; onAccent?: string; accent2?: string; accent3?: string; gradient?: { angle: number; stops: { at: number; color: string }[] } };
+/**
+ * Round BL: one accent made visible as a fill on every colour it can sit on (`on`: the ground, every stop of a gradient ground, the card): already at `min`:1, it is returned as it is. Else its
+ * lightness moves in 1% steps (hue and saturation kept), the nearest step that clears `min`:1 on all of them; then the same with the saturation lowered in 10% steps; and when no colour of
+ * its hue clears it, the ground's text ink. `how` says which.
+ */
+export function visibleAccent(accent: string, on: string[], ink: string, min = ACCENT_FILL_MIN): { color: string; how: 'kept' | 'lightness' | 'chroma' | 'ink' } {
+  const worst = (c: string) => Math.min(...on.map((s) => contrast(c, s)));
+  if (worst(accent) >= min) return { color: accent, how: 'kept' };
+  const [h, s0, l0] = toHsl(accent);
+  for (const [s, how] of [[s0, 'lightness'], ...[0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1].map((k) => [s0 * k, 'chroma'])] as [number, 'lightness' | 'chroma'][]) {
+    for (let k = 1; k <= 100; k++) {
+      const tries = [l0 + 0.01 * k, l0 - 0.01 * k].filter((l) => l >= 0 && l <= 1).map((l) => fromHsl(h, s, l)).filter((c) => worst(c) >= min);
+      if (tries.length) return { color: tries.reduce((b, c) => (worst(c) > worst(b) ? c : b)), how };
+    }
+  }
+  return { color: ink, how: 'ink' };
+}
+/**
+ * Round BL: the accent fills of a style made visible. Every ground (the palette, each ground of the rhythm, the closing ground): its accent, accent2 and accent3 must reach 3:1 against the
+ * ground (every stop of a gradient) and against the card colour; an accent that does not is nudged by visibleAccent (hue kept) and the ink on it re-derived at 4.5:1; an accent that
+ * passes is not touched. The ink on an unchanged accent is re-derived only when it reads under 4.5:1. Each change is a note. Text colours, the ground and the card are never changed.
+ * `builtIn`: the accents a built-in style's own file gives: those are checked against the ground only (a hand-designed style keeps its card pairing); any other accent (a brand colour,
+ * the person's own, an upload) gets the full check.
+ */
+export function guardAccentFills(style: LayoutStyle, builtIn: string[] = []): { style: LayoutStyle; notes: string[] } {
+  const own = new Set(builtIn.map((c) => c.toUpperCase()));
+  const notes: string[] = [];
+  const seen = new Set<string>();
+  const note = (n: string) => { if (!seen.has(n)) { seen.add(n); notes.push(n); } };
+  const fix = <G extends GroundTokens>(g: G): G => {
+    const grounds = g.gradient?.stops.length ? g.gradient.stops.map((s) => s.color) : [g.bg];
+    const on = [...grounds, g.surface];
+    let out = g;
+    for (const key of ['accent', 'accent2', 'accent3'] as const) {
+      const c = out[key];
+      if (!c || !HEX6.test(c)) continue;
+      const against = own.has(c.toUpperCase()) ? grounds : on;
+      const v = visibleAccent(c.toUpperCase(), against, g.text);
+      if (v.how === 'kept') continue;
+      const hardest = against.reduce((w, s) => (contrast(c, s) < contrast(c, w) ? s : w), against[0]);
+      const what = hardest === g.surface && !grounds.includes(hardest) ? `the card ${hardest}` : `the ground ${hardest}`;
+      const how = v.how === 'ink' ? `no colour of its hue reaches ${ACCENT_FILL_MIN}:1 there, so fills use the text ink ${v.color}` : `so fills use ${v.color}${v.how === 'chroma' ? ' (same hue, less saturated)' : ' (same hue)'}`;
+      note(`${key === 'accent' ? 'Accent' : key === 'accent2' ? 'Second colour' : 'Extra colour'} ${c.toUpperCase()} was too close to ${what} for buttons and dots (${contrast(c, hardest).toFixed(2)}:1), ${how} (${Math.min(...against.map((s) => contrast(v.color, s))).toFixed(1)}:1).`);
+      out = { ...out, [key]: v.color };
+    }
+    // the ink on the accent fill: re-derived when the accent changed, or when it does not read on it
+    const changed = out.accent !== g.accent;
+    const on0 = g.onAccent;
+    if (changed || (on0 && contrast(on0, out.accent) < ON_ACCENT_MIN)) {
+      const ink = readableInk(out.accent, [on0 ?? g.text, g.text, g.bg, '#FFFFFF', '#000000'], ON_ACCENT_MIN);
+      if (ink !== on0) {
+        out = { ...out, onAccent: ink };
+        if (on0) note(`Text on the accent ${out.accent}: ${on0} read ${contrast(on0, out.accent).toFixed(1)}:1, so it uses ${ink} (${contrast(ink, out.accent).toFixed(1)}:1).`);
+      }
+    }
+    return out;
+  };
+  const palette = fix(style.palette as GroundTokens) as LayoutStyle['palette'];
+  const rhythm = style.rhythm?.map((g) => fix(g as GroundTokens)) as LayoutStyle['rhythm'];
+  const closing = style.closing ? (fix(style.closing as GroundTokens) as LayoutStyle['closing']) : undefined;
+  const same = palette === style.palette && (rhythm ?? []).every((g, k) => g === style.rhythm![k]) && closing === style.closing;
+  return same ? { style, notes } : { style: { ...style, palette, ...(rhythm ? { rhythm } : {}), ...(closing ? { closing } : {}) }, notes };
 }
 
 // ----- what the model is told -----

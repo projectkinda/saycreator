@@ -127,6 +127,11 @@ export interface StylePack {
   look?: PackLook;
   /** The key of the whole-slide read this pack came from (the read cache key), so the person's overrides can be found again for the same pictures. */
   readKey?: string;
+  /**
+   * Round BL: set only on a built-in preset's pack (presets.ts): the accent colours its style.json gives. A built-in style is designed by hand, so the accent-fill guard checks these colours
+   * against the ground only (not the card); a colour that is not one of them (a brand colour, the person's own, an upload) gets the full check.
+   */
+  builtInAccents?: string[];
 }
 
 /** The design key for a script slide type. */

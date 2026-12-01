@@ -33,7 +33,9 @@ function presetPackBase(name: string, withSaved: boolean): StylePack | null {
   if (!st) return null;
   const base = packFromStyle(st.spec);
   const marker = st.spec.shape.marker;
-  const pack: StylePack = { ...base, devices: { marker: marker === 'box', underline: marker === 'underline', profileHeader: !!st.spec.library?.devices?.profileHeader, slides: 1, counts: { marker: 0, profileHeader: 0, underline: 0 } } };
+  // Round BL: the accents the style file itself gives (the accent-fill guard checks these against the ground only: a built-in style is designed by hand)
+  const builtInAccents = [...new Set(Object.values(st.spec.palettes ?? {}).flatMap((p) => ['accent', 'accent2', 'accent3'].map((k) => (p as unknown as Record<string, unknown>)[k])).filter((c): c is string => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)).map((c) => c.toUpperCase()))];
+  const pack: StylePack = { ...base, builtInAccents, devices: { marker: marker === 'box', underline: marker === 'underline', profileHeader: !!st.spec.library?.devices?.profileHeader, slides: 1, counts: { marker: 0, profileHeader: 0, underline: 0 } } };
   return withSaved ? withOverrides(pack, presetKey(name)) : { ...pack, readKey: presetKey(name) };
 }
 
