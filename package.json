@@ -17,6 +17,7 @@
     "check:test-assets": "node scripts/check-test-assets.mjs",
     "crello:fetch": "node scripts/crello-fetch.mjs",
     "crello:build": "node scripts/crello-build.mjs",
+    "certify": "node scripts/certify.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check:specs": "node scripts/check-specs.mjs",
     "cost:real": "node scripts/cost-real.mjs"
