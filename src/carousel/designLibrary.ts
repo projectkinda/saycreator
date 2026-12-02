@@ -10,7 +10,7 @@ import { signatureDevices, styleBriefOf, type PackGround, type StyleOverrides, t
 import { FONT_NAMES, type RLayer } from '../reference/recreate';
 import type { Designed, DesignedSlide, Look } from './designed';
 import { LAYOUT_IDS, buildSlide, cutsOf, layoutDef, rotateCuts, rotateVariants, validateSlideContent, type Built, type Cut, type Fields, type LayoutId, type LayoutStyle } from './layouts';
-import { coloursFor, fromHsl, inkOn, lightenForText, quietOn, readableInk, toHsl } from './layouts/cuts';
+import { coloursFor, fromHsl, inkOn, invertBase, lightenForText, quietOn, readableInk, rolesFor, toHsl } from './layouts/cuts';
 import { contrast } from './layouts/draw';
 import { sourceBrands } from './layouts/build';
 import { isCoverLayout } from './layouts/coverIds';
@@ -370,7 +370,22 @@ export function styleFromPack(pack: StylePack | null | undefined): { style: Layo
 /** Round BL: the least an accent used as a fill needs against the ground and the card behind it (a non-text part), and text on the fill against it. */
 export const ACCENT_FILL_MIN = 3;
 export const ON_ACCENT_MIN = 4.5;
-type GroundTokens = { bg: string; text: string; muted: string; accent: string; surface: string; onAccent?: string; accent2?: string; accent3?: string; gradient?: { angle: number; stops: { at: number; color: string }[] } };
+type GroundTokens = { bg: string; text: string; muted: string; accent: string; surface: string; onAccent?: string; accent2?: string; accent3?: string; invertGround?: string; invertInk?: string; gradient?: { angle: number; stops: { at: number; color: string }[] } };
+/** Round BM: the weakest a rule may be on an inverted ground: the muted ink at the opacity a thin rule is drawn with (statement-question: 0.6). */
+const RULE_OPACITY = 0.6;
+/**
+ * Round BM: an inverted ground read the way the slide draws it (coloursFor -> rolesFor): its text ink at 4.5:1, and its lines at 3:1 (the outline and shadow strip in the ground's accent role and
+ * its text ink, the rule in its muted ink at RULE_OPACITY).
+ */
+export function invertedReads(ground: string, pal: Record<string, string>): { ok: boolean; text: string; textRatio: number; lineRatio: number } {
+  const R = rolesFor(ground, pal);
+  const h = (x: string) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
+  const [a, b] = [h(ground), h(R.muted)];
+  const rule = '#' + a.map((v, i) => Math.round(v + (b[i] - v) * RULE_OPACITY).toString(16).padStart(2, '0')).join('').toUpperCase();
+  const textRatio = contrast(R.text, ground);
+  const lineRatio = Math.min(contrast(R.accent, ground), textRatio, contrast(rule, ground));
+  return { ok: textRatio >= ON_ACCENT_MIN && lineRatio >= ACCENT_FILL_MIN, text: R.text, textRatio, lineRatio };
+}
 /**
  * Round BL: one accent made visible as a fill on every colour it can sit on (`on`: the ground, every stop of a gradient ground, the card): already at `min`:1, it is returned as it is. Else its
  * lightness moves in 1% steps (hue and saturation kept), the nearest step that clears `min`:1 on all of them; then the same with the saturation lowered in 10% steps; and when no colour of
@@ -424,6 +439,23 @@ export function guardAccentFills(style: LayoutStyle, builtIn: string[] = []): { 
       if (ink !== on0) {
         out = { ...out, onAccent: ink };
         if (on0) note(`Text on the accent ${out.accent}: ${on0} read ${contrast(on0, out.accent).toFixed(1)}:1, so it uses ${ink} (${contrast(ink, out.accent).toFixed(1)}:1).`);
+      }
+    }
+    // Round BM: an inverted slide takes the accent as its GROUND. The changed accent was made to show on the ground, so it is a mid tone there; the inverted slides keep a ground of their own:
+    // the accent before the change when text reads on it (4.5:1) and its rules and outlines show (3:1), else the text ink, checked the same way.
+    if (changed) {
+      const was = g.accent.toUpperCase();
+      // on the accent before the change the slide keeps the style's own ink for it (its onAccent before the change); on the text ink, the ink on the changed accent
+      const inkFor = (c: string) => (c === was && g.onAccent && HEX6.test(g.onAccent) ? g.onAccent.toUpperCase() : undefined);
+      const reads = (c: string) => invertedReads(c, invertBase({ bg: out.bg, text: out.text, muted: out.muted, accent: out.accent, surface: out.surface, onAccent: out.onAccent ?? out.text, ...(inkFor(c) ? { invertInk: inkFor(c)! } : {}) }));
+      const pick = [was, out.text.toUpperCase()].find((c) => HEX6.test(c) && c !== out.accent.toUpperCase() && reads(c).ok);
+      if (pick) {
+        const ink = inkFor(pick);
+        out = { ...out, invertGround: pick, ...(ink && ink !== (out.onAccent ?? '').toUpperCase() ? { invertInk: ink } : {}) };
+        const r = reads(pick);
+        note(pick === was
+          ? `Inverted slides keep the accent ${was} as their ground (the fills use ${out.accent}): text ${r.text} reads ${r.textRatio.toFixed(1)}:1 on it, rules and outlines ${r.lineRatio.toFixed(1)}:1.`
+          : `Inverted slides cannot use the accent ${was} as their ground (text ${reads(was).textRatio.toFixed(1)}:1, rules and outlines ${reads(was).lineRatio.toFixed(1)}:1), so they use the text colour ${pick}: text ${r.text} reads ${r.textRatio.toFixed(1)}:1 on it, rules and outlines ${r.lineRatio.toFixed(1)}:1.`);
       }
     }
     return out;

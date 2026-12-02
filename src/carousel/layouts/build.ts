@@ -134,7 +134,7 @@ export const paletteOf = (st: LayoutStyle): Record<string, string> => {
   const p = st.palette;
   const up = (c: string) => c.toUpperCase();
   const base = { bg: up(p.bg), text: up(p.text), muted: up(p.muted), accent: up(p.accent), surface: up(p.surface) };
-  return { ...base, onAccent: up(p.onAccent ?? markerInk(base, base.accent)), ...(p.accent2 ? { accent2: up(p.accent2) } : {}), ...(p.accent3 ? { accent3: up(p.accent3) } : {}) };
+  return { ...base, onAccent: up(p.onAccent ?? markerInk(base, base.accent)), ...(p.accent2 ? { accent2: up(p.accent2) } : {}), ...(p.accent3 ? { accent3: up(p.accent3) } : {}), ...(p.invertGround ? { invertGround: up(p.invertGround) } : {}), ...(p.invertInk ? { invertInk: up(p.invertInk) } : {}) };
 };
 const rolesOf = (r: Roles, p: 'f' | 'p'): Record<string, string> => ({ [p + 'Bg']: r.bg, [p + 'Text']: r.text, [p + 'Muted']: r.muted, [p + 'Accent']: r.accent, [p + 'Surface']: r.surface, [p + 'OnAccent']: r.onAccent, [p + 'AccentText']: r.accentText, [p + 'AccentDisplay']: r.accentDisplay, ...secondOf(r, p) });
 /** Round J: the second-colour roles and the role each falls back to. A role equal to its fallback on a surface is written back to the old token name, so a deck without a second colour is byte for byte today's. */

@@ -37,6 +37,10 @@ export interface Ground {
   /** Round J: the brand's second and extra colour on this ground (absent: the accent). */
   accent2?: string;
   accent3?: string;
+  /** Round BM: the ground an inverted slide takes, set only when the accent-fill guard changed the accent (the accent before the guard when it makes a readable inverted ground, else the text ink). Absent: the accent, as before. */
+  invertGround?: string;
+  /** Round BM: the ink the style had for that ground (its text on the accent before the guard), so the inverted slide is drawn as the style drew it. Absent: the ink on the accent. */
+  invertInk?: string;
   /** Drawn over the ground colour (bg is then the stop that reads worst, so the contrast holds on every stop). */
   gradient?: Gradient;
 }
@@ -51,7 +55,7 @@ export interface Flavour {
   variants?: Partial<Record<LayoutId, 0 | 1>>;
 }
 export interface LayoutStyle {
-  palette: { bg: string; text: string; muted: string; accent: string; surface: string; onAccent?: string; /** Round J: the brand's second and extra colour (small marks, thin rules); absent = the accent. */ accent2?: string; accent3?: string };
+  palette: { bg: string; text: string; muted: string; accent: string; surface: string; onAccent?: string; /** Round J: the brand's second and extra colour (small marks, thin rules); absent = the accent. */ accent2?: string; accent3?: string; /** Round BM: see Ground.invertGround and Ground.invertInk. */ invertGround?: string; invertInk?: string };
   fonts: { headline: FontFamily; body: FontFamily };
   /** Palette rhythm: 2 or 3 grounds, slide i takes ground i mod n (the palette above is the first). */
   rhythm?: Ground[];

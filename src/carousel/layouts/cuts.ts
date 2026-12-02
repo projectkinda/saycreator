@@ -238,6 +238,8 @@ export function secondRoles(r: Roles, second?: string, extra?: string): Required
   const okExtra = !!x && x !== r.accent.toUpperCase() && shows(x);
   return { accent2: okShape ? s : r.accent, onAccent2: okShape ? ink : r.onAccent, accent2Text: okText ? s : r.accentText, accent3: okExtra ? x : r.accent };
 }
+/** Round BM: the palette an inverted slide's roles are read from: the style's own ink for its inverted ground (invertInk) in place of the ink on the changed accent. */
+export const invertBase = (base: Pal): Pal => (base.invertInk ? { ...base, onAccent: base.invertInk } : base);
 export function coloursFor(base: Pal, opts: { tone?: PlaneTone; invert?: false | 'full' | 'tint'; /** The deck uses tinted slides (the card colour as a ground). A palette rhythm does not: then the card colour does not decide how light the accent text must be. Default true. */ tints?: boolean }): Colours {
   const tone = opts.tone ?? 'accent';
   const plane0 = tone === 'ink' ? base.text : tone === 'surface' ? base.surface : base.accent;
@@ -247,7 +249,8 @@ export function coloursFor(base: Pal, opts: { tone?: PlaneTone; invert?: false |
   let inverted = false;
   if (opts.invert === 'full') {
     inverted = true;
-    F = rolesFor(plane0, base);
+    // Round BM: an inverted slide on the accent takes the style's own inverted ground when the accent-fill guard changed the accent (absent on every built-in style: the accent, as before)
+    F = tone === 'accent' && base.invertGround ? rolesFor(base.invertGround, invertBase(base)) : rolesFor(plane0, base);
     planeFill = base.bg;
   } else if (opts.invert === 'tint' && base.surface !== base.bg) {
     inverted = true;
