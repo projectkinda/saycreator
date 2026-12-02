@@ -25,12 +25,13 @@ import { IMAGE_LAYOUT_IDS, hasEnoughPictures, imageSlotsOf, imagesNeeded, isImag
 import { pictureUseOf, pinnedPicture, placeImages, usedIds } from './imagePlace';
 import { coverKeyOf, styleIdOf, flavourPass, type FlavourKept, type FlavourSwap } from './flavour';
 import { settleScrim } from './scrim';
-import { FACE_COVER, faceCoverOf, facesOf } from './faceFind';
+import { FACE_COVER, faceCheckProblem, faceCoverOf, facesOf } from './faceFind';
+import { SLOT_FILL_LAYOUTS } from './layouts/fillSlide';
 import { keepListNumbers } from './listNumbers';
 import { dedupeClosing } from './closingRepeat';
 import { parseRef } from './layouts/images';
 import { pictureReadable } from './layouts/pictureFit';
-import { measurePhotoContrast, repairChromeText, repairSideLabel, type PhotoContrastRole } from './photoContrast';
+import { measurePhotoContrast, repairChromeText, repairSideLabel, unreadContrastWhy, type PhotoContrastRole } from './photoContrast';
 import { namePass } from './pictureNames';
 import { heroPass, picturePass, screenshotPass, separatePictureRuns, type PictureSwap } from './picturePass';
 import { isTallShot, photoFitOf, shapePass, tallShotTooSmall, type ShapeRow } from './photoShape';
@@ -1488,8 +1489,9 @@ export interface LibraryReport {
   /** Round 16: one row per writer call: what was sent and what it cost (null where the provider does not say). */
   writes?: { call: number; promptChars: number; promptBytes: number; requestBytes: number | null; numTurns: number | null; durationApiMs: number | null; effort: string | null; inputTokens: number | null; outputTokens: number | null; seconds: number }[];
   /** Round J: the colour repairs of the last redraw (a style switch, a colour change), the same rule as the new-deck repair stage. */
-  redrawRepairs?: { slide: number; from: string; to: string; failed: string[]; result: 'repaired' | 'not repaired'; how?: 'colour' | 'layout' }[];
-  repairs?: { slide: number; from: string; to: string; failed: string[]; result: 'repaired' | 'not repaired'; /** Round G: 'colour' = a contrast failure fixed by a colour on the same layout; 'layout' = another layout (size, edges, words, overlap). */ how?: 'colour' | 'layout' }[];
+  redrawRepairs?: RepairRow[];
+  /** Round BN: after a redraw (one slide or the whole deck) a redrawn slide's rows are the ones of its drawing now: no row of an earlier drawing is kept. */
+  repairs?: RepairRow[];
   /** The project's pictures and what became of them in the final deck (Round 13). */
   pictureUse?: { uploaded: number; used: number; unused: string[]; whyUnused: string };
   /** What the deck was drawn from: a built-in preset's name, or 'reference' (the active reference style). The style toggles redraw it only for the same source. */
@@ -1499,6 +1501,65 @@ export interface LibraryReport {
   /** The version of the drawing code the stored slides were drawn with (DRAW_VERSION). A deck stored by older code is drawn again from its plan when it is opened. */
   drawVersion?: number;
 }
+/**
+ * One phone-check row of a slide. how: Round G 'colour' = a contrast failure fixed (or tried) by a colour on the same layout; 'layout' = another layout (size, edges, words, overlap) in a new
+ * deck; Round BN 'kept' = a redraw (the picker, a text edit or rewrite, a style or colour change, Edit slides) found size, edges, words or overlap failing and kept the layout the slide has (a
+ * redraw never moves a slide to another layout).
+ */
+export interface RepairRow { slide: number; from: string; to: string; failed: string[]; result: 'repaired' | 'not repaired'; how?: 'colour' | 'layout' | 'kept' }
+/** The deck note for a phone-check row (the new deck and the redraws write it the same way). */
+export const repairNoteOf = (r: RepairRow): string => `slide ${r.slide}: ${r.from}${r.result === 'repaired' ? ' -> ' + r.to : ''} (${r.result}: ${r.failed.join('; ')})`;
+/** Round J: the note for a colour row of a redraw. */
+export const redrawColourNoteOf = (r: RepairRow): string => `slide ${r.slide}: a colour changed so the words read at phone size, same layout (${r.result}: ${r.failed.join('; ')}).`;
+
+/** Round BN: the layouts that look for faces in their photo (title-over-photo keeps the headline off them, photo-card and photo-top-bleed keep them out from under the card and in the band, cover-art and the picture slots keep them in the crop). */
+export const FACE_LAYOUTS: readonly string[] = ['title-over-photo', 'photo-card', 'photo-top-bleed', 'cover-art', ...SLOT_FILL_LAYOUTS];
+const hasPicture = (sp: SlideSpec) => Object.values(sp.fields).some((v) => typeof v === 'string' && v.startsWith('picture:'));
+/** Round BN: the note for a slide whose layout looks for faces when the face check cannot run. */
+export const faceNoteOf = (slide: number, why: string): string => `slide ${slide}: face check could not run (${why.replace(/\.$/, '')}), so faces on the picture were not looked for.`;
+/** Round BN: the face notes of the slides that depend on the face check, when it cannot run (the face model is missing); none when it can. `only`: that slide (0-based) alone. */
+export async function faceNotesOf(specs: SlideSpec[], only?: number): Promise<string[]> {
+  const why = await faceCheckProblem();
+  if (!why) return [];
+  return specs.flatMap((sp, i) => ((only === undefined || only === i) && FACE_LAYOUTS.includes(sp.layout) && hasPicture(sp) ? [faceNoteOf(i + 1, why)] : []));
+}
+
+/**
+ * Round BN: the phone checks a new deck runs on a drawn slide (size, edges, words, overlap, flat contrast: faithfulChecks), as "id: reason" for each one that fails. Shared by the new deck and
+ * every redraw (the test seam slideCheckHook is added by the new deck only).
+ */
+export const phoneFailuresOf = (d: Drawn | null | undefined, sp: SlideSpec, style: LayoutStyle): string[] => {
+  if (!d?.built) return [];
+  const type = String(scriptSlideOf(sp.layout, sp.fields).type ?? 'content');
+  return faithfulChecks(d.built.layers as never, { canvas: { w: 1080, h: 1350 }, bg: d.built.fieldBg ?? style.palette.bg, k: 1, slideType: type, prose: /data-layout="prose"/.test(d.built.svg), svg: d.built.svg, devices: d.built.devices }).filter((q) => !q.pass).map((q) => q.id + ': ' + q.reason);
+};
+/**
+ * Round BN: the checks every redraw runs on a slide it drew (the picker's choices, a picture change, a text edit, the one-slide rewrite, a style or colour switch, Edit slides): the same phone
+ * checks as a new deck, then (Round J) a contrast failure is repaired by a COLOUR on the same layout (`redrawIn` draws the slide again in the readable style; kept only when it has fewer contrast
+ * failures and the same cut). Size, edges, words and overlap failures are reported as rows (how 'kept'): a redraw never moves the slide to another layout, cuts a word or calls a model.
+ */
+export async function checkRedrawn(d: Drawn, sp: SlideSpec, style: LayoutStyle, slide: number, redrawIn: (s: LayoutStyle) => Promise<Drawn | null>): Promise<{ d: Drawn; rows: RepairRow[]; colour: RepairRow | null }> {
+  if (!d.built) return { d, rows: [], colour: null };
+  const isContrast = (q: string) => q.startsWith('contrast:');
+  let failed = phoneFailuresOf(d, sp, style);
+  let out = d;
+  let colour: RepairRow | null = null;
+  const bad = failed.filter(isContrast);
+  if (bad.length) {
+    const fixedStyle = readableStyle(style, groundsUnderTitle(d.built.layers as never, d.built.fieldBg ?? style.palette.bg));
+    const dc = fixedStyle ? await redrawIn(fixedStyle) : null;
+    const after = dc?.built && !dc.problems.length && dc.cut === d.cut ? phoneFailuresOf(dc, sp, style) : null;
+    if (dc && after && after.filter(isContrast).length < bad.length) {
+      out = dc;
+      failed = after;
+      colour = { slide, from: sp.layout, to: sp.layout, failed: bad, result: after.some(isContrast) ? 'not repaired' : 'repaired', how: 'colour' };
+    } else colour = { slide, from: sp.layout, to: sp.layout, failed: bad, result: 'not repaired', how: 'colour' };
+  }
+  const other = failed.filter((q) => !isContrast(q));
+  const rows: RepairRow[] = [...(colour ? [colour] : []), ...(other.length ? [{ slide, from: sp.layout, to: sp.layout, failed: other, result: 'not repaired' as const, how: 'kept' as const }] : [])];
+  return { d: out, rows, colour };
+}
+
 /** Raise this whenever the drawing changes how a stored plan looks (pen ring, cards, buttons, stat margins...): decks stored with a lower number are redrawn on open. */
 export const DRAW_VERSION = 2;
 
@@ -1528,7 +1589,10 @@ export interface Drawn {
   faceVariant?: 0 | 1;
 }
 /** Round T: one slide's text over its picture, measured on the slide as drawn (photoContrast.ts). */
-export interface PhotoContrastSlide { slide: number; layout: string; pass: boolean; roles: PhotoContrastRole[]; ms: number }
+/** Round BN: `unchecked`: the text over the picture could not be checked (the plain reason); the row does not pass and its roles are not measurements. */
+export interface PhotoContrastSlide { slide: number; layout: string; pass: boolean; roles: PhotoContrastRole[]; ms: number; unchecked?: string }
+/** Round BN: the note for a slide whose text over its picture could not be checked (never a claim that it reads). */
+export const uncheckedContrastNote = (slide: number, ids: string[]): string => `slide ${slide}: text over the picture could not be checked (${unreadContrastWhy(ids).replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase())}).`;
 /**
  * Round T: every drawn slide with text over a picture is measured (light text against the 90th percentile of the pixels behind it, dark text against the 10th; 3:1 from 48 px, else 4.5:1) and a slide
  * that does not read is repaired, stopping at the first step that passes; a slide that reads is left exactly as it is.
@@ -1550,6 +1614,12 @@ export async function settlePhotoContrast(drawn0: (Drawn | null | undefined)[], 
     if (!d?.built?.images?.length) continue;
     let m = await read(d);
     if (!m?.roles.length) continue;
+    // Round BN: a picture that could not be read: nothing is measured or repaired, and the row says so (it does not pass)
+    if (m.unread?.length) {
+      rows.push({ slide: i + 1, layout: layouts[i] ?? '', pass: false, roles: m.roles, ms: m.ms, unchecked: unreadContrastWhy(m.unread) });
+      notes.push(uncheckedContrastNote(i + 1, m.unread));
+      continue;
+    }
     let ms = m.ms;
     const repairs = new Map<string, string>();
     if (textFails(m) && d.redo && typeof d.scrim === 'number' && d.scrim < 3) {
@@ -1694,7 +1764,11 @@ export async function drawOne(spec: SlideSpec, variant: 0 | 1, style: LayoutStyl
     let b: Built;
     if (spec.layout === 'title-over-photo' && typeof f.image === 'string' && f.image) {
       // a headline on a picture: the scrim is the weakest one at which every word reads at 4.5:1 over 95% of the pixels behind it, measured on the real picture; if even the solid panel does not read, the slide is the full-photo caption layout
-      const settle = (v: 0 | 1) => settleScrim((level) => buildSlide(spec.layout, v, f, style, { ...opts, scrim: level }), o.scrimFrom ?? 0);
+      // Round BN: on a picture that cannot be read the scrim is not measured (the reading would be of the plain ground): the slide keeps the scrim it starts from, and the photo-contrast
+      // pass reports its text as "could not check"
+      // (only a project picture reference can be left out of the drawing: svgToPng draws any other href, a data: URL among them, as it is)
+      const readable = !f.image.startsWith('picture:') || (await pictureReadable(f.image));
+      const settle = (v: 0 | 1) => (readable ? settleScrim((level) => buildSlide(spec.layout, v, f, style, { ...opts, scrim: level }), o.scrimFrom ?? 0) : (async () => { const level = Math.max(0, Math.min(3, o.scrimFrom ?? 0)); const built = await buildSlide(spec.layout, v, f, style, { ...opts, scrim: level }); return { built, level, reads: built.ok, tried: [] as { level: number; worst: number }[] }; })());
       let sc = await settle(variant);
       // Round AA: the headline is kept off faces. When the person did not pick the variant and the words cover a face found in the photo (faceFind.ts), the other side
       // (text low or text high) is drawn too and kept if it covers fewer faces, or less of them. No face known (no model, no face, a stand-in picture): drawn as before.
@@ -1718,11 +1792,11 @@ export async function drawOne(spec: SlideSpec, variant: 0 | 1, style: LayoutStyl
       if (sc.reads) {
         b = sc.built;
         scrim = sc.level;
-        if (sc.level > 0) adjustments.push(`slide ${o.index + 1}: the scrim behind the headline was strengthened to level ${sc.level} of 3 so every word reads at 4.5:1 on the picture.`);
+        if (sc.level > 0 && readable) adjustments.push(`slide ${o.index + 1}: the scrim behind the headline was strengthened to level ${sc.level} of 3 so every word reads at 4.5:1 on the picture.`);
       } else {
         scrim = 'caption';
         b = await buildSlide('photo-full-caption', variant, { headline: f.headline, ...(f.line ? { line: f.line } : {}), image: f.image, ...(f.accent ? { accent: f.accent } : {}) } as Fields, style, opts);
-        adjustments.push(`slide ${o.index + 1}: no scrim made the headline read on this picture, so it is drawn as a full photo with a caption panel.`);
+        adjustments.push(readable ? `slide ${o.index + 1}: no scrim made the headline read on this picture, so it is drawn as a full photo with a caption panel.` : `slide ${o.index + 1}: drawn as a full photo with a caption panel (the picture could not be read, so the scrim could not be checked).`);
       }
     } else b = await buildSlide(spec.layout, variant, f, style, opts);
     last = b;
@@ -2363,11 +2437,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
   // Round 15: the phone checks the person sees (size, edges, words, overlap, contrast) are run on every drawn slide. A slide that fails one is drawn again by the code in another layout that shows
   // every word (never a cut word, never a model call) and the change is logged as a repair; a slide no layout can repair stays as it is and is reported as "not repaired", never silently.
   const repairs: NonNullable<LibraryReport['repairs']> = [];
-  const phoneFailures = (d: Drawn | undefined, sp: SlideSpec): string[] => {
-    if (!d?.built) return [];
-    const type = String(scriptSlideOf(sp.layout, sp.fields).type ?? 'content');
-    return faithfulChecks(d.built.layers as never, { canvas: { w: 1080, h: 1350 }, bg: d.built.fieldBg ?? style.palette.bg, k: 1, slideType: type, prose: /data-layout="prose"/.test(d.built.svg), svg: d.built.svg, devices: d.built.devices }).filter((q) => !q.pass).map((q) => q.id + ': ' + q.reason).concat(slideCheckHook ? slideCheckHook(d.built.layers as unknown[], sp) : []);
-  };
+  const phoneFailures = (d: Drawn | undefined, sp: SlideSpec): string[] => (d?.built ? phoneFailuresOf(d, sp, style).concat(slideCheckHook ? slideCheckHook(d.built.layers as unknown[], sp) : []) : []);
   // The person's own script (own): only the colour repair runs (its slides never move to another layout), and the slide is drawn again with the cut, tint and ground the deck gave it, so
   // only the colour changes. Without it a gradient headline that the check reads at its worst point (Round G part D) stayed failing on an own script (style-8 on its tint, 3.5:1).
   {
@@ -2421,6 +2491,8 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
   for (const d of drawn.values()) adjustments.push(...d.adjustments);
   // Round BB: every picture on a slide that could not be read: what the code could not check on it (said in the report and the notes)
   const unreadPictures = await unreadPicturesOf(specs);
+  // Round BN: the face check could not run (the face model is missing): said on every slide whose layout looks for faces
+  adjustments.push(...(await faceNotesOf(specs)));
   // the script (the app's own slide types) the editor, the exports and the report use; the slides are drawn from the library
   const raw = { title: parsed.title || 'Carousel', brand: { handle }, slides: specs.map((s) => scriptSlideOf(s.layout, s.fields)) };
   let v = validateScriptText(JSON.stringify(raw), req.format);
@@ -2493,7 +2565,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
   report.codeAdjustments.unshift(...tr.trims.map(trimNote));
   designed.notes.push(...pictureSwaps.map((w) => `Pictures: slide ${w.slide} ${w.from} -> ${w.to} (${w.why})`));
   designed.notes.push(...unreadPictures.map((u) => `Pictures: slide ${u.slide}: ${u.why}`));
-  report.codeAdjustments.push(...repairs.map((r) => `slide ${r.slide}: ${r.from}${r.result === 'repaired' ? ' -> ' + r.to : ''} (${r.result}: ${r.failed.join('; ')})`));
+  report.codeAdjustments.push(...repairs.map(repairNoteOf));
   report.codeAdjustments.push(...pictureSwaps.filter((w) => w.why.startsWith('screenshot never') || w.why.startsWith('no picture left')).map((w) => `slide ${w.slide}: ${w.from} -> ${w.to} (${w.why})`));
   if (fp) designed.notes.push(...fp.swaps.map((w) => `Flavour: slide ${w.slide} ${w.from} -> ${w.to} (${w.why})${w.droppedOptional.length ? '; leaves out ' + w.droppedOptional.map((t) => '"' + t.slice(0, 24) + '"').join(', ') : ''}.`));
   designed.notes.push(...retries.map((r) => `Retry for slide ${r.slide}: ${r.refused ? r.reasons.join('; ').replace(/\.$/, '') : r.reasons.join('; ')}${r.refused ? `. The second answer was not used for it: ${r.refused}, so the slide kept its own words${r.keptAs ? ` (drawn as "${r.keptAs}")` : ''}` : ''}`), ...fallbacks.map((f) => `Slide ${f.slide} fell back to a ${f.level}: ${f.reason}`), ...adjustments);
@@ -2577,26 +2649,24 @@ export async function redrawLibraryDeck(lib: LibraryReport, look: Look, handle: 
   // Round J: the redraw runs the phone check a new deck runs. A slide drawn from the stored plan can carry a layout, a ground or a tint the new style would not have picked itself (a card the previous
   // style chose, under this style's gradient headline); a contrast failure there is fixed the way the new-deck repair fixes it: by a COLOUR on the same layout (the ink that reads, the gradient
   // moved along its hue for the grounds under the title), never by another layout, a cut word or a model call. The layout, variant, cut, tint and ground of the slide stay.
-  const redrawRepairs: NonNullable<LibraryReport['repairs']> = [];
-  const contrastFails = (d: Drawn, sp: SlideSpec): string[] => (d.built ? faithfulChecks(d.built.layers as never, { canvas: { w: 1080, h: 1350 }, bg: d.built.fieldBg ?? style.palette.bg, k: 1, slideType: String(scriptSlideOf(sp.layout, sp.fields).type ?? 'content'), prose: /data-layout="prose"/.test(d.built.svg), svg: d.built.svg, devices: d.built.devices }).filter((q) => !q.pass && q.id === 'contrast').map((q) => q.id + ': ' + q.reason) : []);
+  // Round BN: and the other phone checks (size, edges, words, overlap) too, through the same shared step as the one-slide redraws (checkRedrawn): a failure there is a row, the layout is kept
+  const redrawRepairs: RepairRow[] = [];
+  const checkRows: RepairRow[] = [];
   for (let i = 0; i < drawn.length; i++) {
     const d = drawn[i];
     if (!d?.built) continue;
-    const failed = contrastFails(d, specs[i]);
-    if (!failed.length) continue;
-    const fixedStyle = readableStyle(style, groundsUnderTitle(d.built.layers as never, d.built.fieldBg ?? style.palette.bg));
-    const dc = fixedStyle ? await drawOne(specs[i], variants[i], fixedStyle, { handle, index: i, total: specs.length, cut: d.cut, invert: rc[i].invert, density: specs[i].density ?? 'normal', ground: rc[i].ground }) : null;
-    const after = dc?.built && !dc.problems.length && dc.cut === d.cut ? contrastFails(dc, specs[i]) : null;
-    if (dc && after && after.length < failed.length) {
-      drawn[i] = dc;
-      redrawRepairs.push({ slide: i + 1, from: specs[i].layout, to: specs[i].layout, failed, result: after.length ? 'not repaired' : 'repaired', how: 'colour' });
-    } else redrawRepairs.push({ slide: i + 1, from: specs[i].layout, to: specs[i].layout, failed, result: 'not repaired', how: 'colour' });
+    const c = await checkRedrawn(d, specs[i], style, i + 1, (st) => drawOne(specs[i], variants[i], st, { handle, index: i, total: specs.length, cut: d.cut, invert: rc[i].invert, density: specs[i].density ?? 'normal', ground: rc[i].ground }));
+    drawn[i] = c.d;
+    if (c.colour) redrawRepairs.push(c.colour);
+    checkRows.push(...c.rows);
   }
   // Round T: text over a picture, measured and repaired the way a new deck is
   const settled = await settlePhotoContrast(drawn, specs.map((s) => s.layout));
   settled.drawn.forEach((d, i) => { if (d) drawn[i] = d; });
   adjustments.push(...settled.notes);
-  for (const r of redrawRepairs) adjustments.push(`slide ${r.slide}: a colour changed so the words read at phone size, same layout (${r.result}: ${r.failed.join('; ')}).`);
+  for (const r of redrawRepairs) adjustments.push(redrawColourNoteOf(r));
+  for (const r of checkRows) if (r.how === 'kept') adjustments.push(repairNoteOf(r));
+  adjustments.push(...(await faceNotesOf(specs)));
   drawn.forEach((d, i) => {
     adjustments.push(...d.adjustments);
     if (d.built) {
@@ -2619,6 +2689,8 @@ export async function redrawLibraryDeck(lib: LibraryReport, look: Look, handle: 
     plan: { ...lib.plan, specs },
     redraws: (lib.redraws ?? 0) + 1,
     redrawRepairs: redrawRepairs.length ? redrawRepairs : undefined,
+    // Round BN: the rows of the deck as drawn now (a row of an earlier drawing, or numbered before a slide moved, is not kept)
+    repairs: checkRows.length ? checkRows : undefined,
     drawVersion: DRAW_VERSION,
     grounds: rc.map((c) => c.ground ?? null),
   };

@@ -1,7 +1,8 @@
 // Round AA: where the faces are in a project photo, so a headline drawn over the photo can be placed off them (designLibrary.drawOne, title-over-photo).
 // The finder is UltraFace version-RFB-320 (MIT, scripts/models.manifest.json "ultraface-rfb-320", fetched by npm run fetch:models into public/models, never in git), run with
 // onnxruntime-web on WASM in the page: one 320 x 240 pass per photo, cached per picture. The model file is checked against its pinned size and sha256 before it is used.
-// No model, a failed check or an unreadable picture: no faces are known (null) and the slide is drawn exactly as before. Nothing leaves the browser; the pixels are never sent anywhere.
+// No model, a failed check or an unreadable picture: no faces are known (null). Round BN: a missing model is said (faceCheckProblem: a note on every slide whose layout looks for faces) and
+// photo-card is refused for it; it is never taken as "no faces" in silence. Nothing leaves the browser; the pixels are never sent anywhere.
 import { resolvePictureRef } from '../reference/faithful';
 
 /** A face, in the photo's own coordinates (0..1 on each axis), with the model's score. */
@@ -9,6 +10,8 @@ export interface FaceBox { x0: number; y0: number; x1: number; y1: number; score
 
 /** Switch for before/after comparisons and tests: off, no face is ever looked for. */
 export const faceRule = { on: true };
+/** Round BN: tests: `missing` set to a plain reason makes the face model count as missing (no faces are looked for, and the face check reports that it could not run); null: as it is. */
+export const faceModel: { missing: string | null } = { missing: null };
 /** A face counts when the model scores it at least this (UltraFace's own default). */
 export const FACE_SCORE = 0.7;
 /** Two boxes overlapping more than this (intersection over union) are one face. */
@@ -161,10 +164,21 @@ export function faceCoverOf(built: { layers: ({ kind: string; name?: string } & 
   return { worst: r3(worst), total: r3(total), covered };
 }
 
+/**
+ * Round BN: why the face check cannot run, in plain words, or null when it can (the model loaded, or a test's stand-in finder). The rule switched off (faceRule, a comparison switch) is not
+ * a missing model: null. A missing model used to be the same as "no faces" with nothing said; the callers now say it, and photo-card is refused for it.
+ */
+export async function faceCheckProblem(): Promise<string | null> {
+  if (!faceRule.on) return null;
+  if (faceModel.missing) return faceModel.missing;
+  if (override) return null;
+  return (await session()) ? null : faceFinderProblem ?? 'the face model could not be loaded';
+}
+
 const cache = new Map<string, Promise<FaceBox[] | null>>();
 /** The faces in a project picture (cached per picture), or null when they cannot be known (no model, the rule off, or the picture cannot be read). */
 export function facesOf(src: string): Promise<FaceBox[] | null> {
-  if (!faceRule.on) return Promise.resolve(null);
+  if (!faceRule.on || faceModel.missing) return Promise.resolve(null);
   const key = src.split('#')[0];
   let p = cache.get(key);
   if (!p) {

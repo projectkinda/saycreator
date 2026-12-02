@@ -6,6 +6,7 @@
 import { layoutText } from '../image-engine/draw/text';
 import type { TextLayer } from '../image-engine/types';
 import { svgToPng } from '../reference/faithful';
+import { pictureReadable } from './layouts/pictureFit';
 import type { Built } from './layouts';
 
 /** The text size (px at 1080 wide) from which a slot counts as large text (3:1); under it, 4.5:1. */
@@ -44,6 +45,8 @@ export interface PhotoContrastRole {
   pass: boolean;
   /** The repair that made it pass (Round T part 2), when one was needed. */
   repair?: string;
+  /** Round BN: false when the slot could not be measured (a picture behind it could not be read): it does not pass, and `ratio` is not a measurement. */
+  checked?: false;
 }
 export interface PhotoContrastReading {
   roles: PhotoContrastRole[];
@@ -51,6 +54,8 @@ export interface PhotoContrastReading {
   pass: boolean;
   /** The time the reading took (ms). */
   ms: number;
+  /** Round BN: the pictures of the slide that could not be read. The text over them could not be checked: every role is unchecked and the slide does not pass. */
+  unread?: string[];
 }
 
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -158,6 +163,14 @@ export async function measurePhotoContrast(b: Pick<Built, 'layers' | 'svg'> & { 
   const t0 = performance.now();
   const lines = linesOverPictures(b);
   if (!lines.length) return { roles: [], pass: true, ms: 0 };
+  // Round BN: a picture that cannot be read is left out of the drawing (svgToPng), so the pixels behind the words would be the plain ground and the reading would pass. Such a slide is
+  // not measured: every slot over a picture is "could not check" (not a pass), with the pictures named
+  const unread = await unreadPicturesOfSvg(b.svg);
+  if (unread.length) {
+    const byKey = new Map<unknown, PhotoContrastRole>();
+    for (const { key, role, text, ink, size } of lines) if (!byKey.has(key)) byKey.set(key, { role, text, size: Math.round(size), ink, tone: 'light', ratio: 0, threshold: size >= LARGE_TEXT_PX - 0.5 ? LARGE_MIN : SMALL_MIN, pass: false, checked: false });
+    return { roles: [...byKey.values()], pass: false, ms: Math.round(performance.now() - t0), unread };
+  }
   const px = await bareSlide(b.svg);
   const byLayer = new Map<unknown, PhotoContrastRole>();
   for (const { key, role, text, ink: ink0, box, size } of lines) {
@@ -188,8 +201,22 @@ export async function measurePhotoContrast(b: Pick<Built, 'layers' | 'svg'> & { 
   return { roles, pass: roles.every((r) => r.pass), ms: Math.round(performance.now() - t0) };
 }
 
+/** Round BN: the project pictures a drawing shows that cannot be read (their ids), in the order drawn. */
+export async function unreadPicturesOfSvg(svg: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const m of svg.matchAll(/<image\b[^>]*\bhref="(picture:[^"]*)"/g)) {
+    const ref = m[1].replace(/&amp;/g, '&');
+    const id = ref.slice(8).split('#')[0];
+    if (!out.includes(id) && !(await pictureReadable(ref))) out.push(id);
+  }
+  return out;
+}
+/** Round BN: the plain reason a slide's text over its picture could not be checked. */
+export const unreadContrastWhy = (ids: string[]): string => `The picture ${ids.join(', ')} could not be read, so whether the text over it reads could not be checked.`;
+
 /** The sentence that takes the place of "contrast over gradients ... is not checked" on a slide with text over a picture: the measured result, slot by slot. */
 export function photoContrastSentence(m: PhotoContrastReading): string {
+  if (m.unread?.length) return `Text over the picture: could not check. ${unreadContrastWhy(m.unread)}`;
   const part = (r: PhotoContrastRole) => `${r.role === 'recurring' ? 'page chrome' : r.role === 'side-label' ? 'side label (page chrome)' : r.role} ${r.ratio.toFixed(2)}:1 (needs ${r.threshold}:1${r.pass ? '' : ', too low'})`;
   return `Text over the picture, measured on the slide as drawn (${LIGHT_PERCENTILE}th percentile of the pixels behind light text, ${100 - LIGHT_PERCENTILE}th behind dark text): ${m.roles.map(part).join('; ')}.`;
 }

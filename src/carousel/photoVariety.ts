@@ -13,7 +13,7 @@ import { fieldsFor, keepsText, type PictureSwap } from './picturePass';
 import { TEXT_OVER_PICTURE, hasEnoughPictures, imageSlotsOf, imagesNeeded, isScreenshot, type PicInfo } from './layouts/images';
 import { SHAPE_TARGETS, photoFitOf, type ShapeRotate } from './photoShape';
 import { goodHome } from './pictureRescue';
-import { CARD_UNREAD, cardSidesOf, variantOfSide } from './photoCard';
+import { CARD_NO_FACES, CARD_UNREAD, cardSidesOf, variantOfSide } from './photoCard';
 import { BLEED_LAYOUT, BLEED_WHY, bleedPictureRefusal } from './photoTopBleed';
 import { pictureReadable } from './layouts/pictureFit';
 
@@ -156,7 +156,7 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
         const probe: SlideSpec = { ...sp, layout: to, fields: { ...withoutImages(f), image: ref } as Fields, density: undefined, variant: undefined, pictureUpgrade: undefined, shaped: pic.id, pin: { ...sp.pin, variant: 0 } };
         const b0 = await draw(probe, i, 0, specs.map((s, k) => (k === i ? probe : s)));
         const sides = await cardSidesOf(b0, ref);
-        if (!sides?.best) { say(to, 'the card would cover the photo\'s subject at the top and at the bottom'); continue; }
+        if (!sides?.best) { say(to, sides?.noFaceModel ? CARD_NO_FACES.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase()) : 'the card would cover the photo\'s subject at the top and at the bottom'); continue; }
         looks.push(variantOfSide(sides.best));
       } else looks.push(0, 1);
       for (const v of looks) {

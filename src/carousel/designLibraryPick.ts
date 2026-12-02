@@ -6,12 +6,12 @@
 import type { Layer } from '../image-engine/types';
 import type { DesignedSlide, Look } from './designed';
 import { cutsOf, layoutDef, LAYOUT_IDS, validateSlideContent, type Cut, type Fields, type LayoutId } from './layouts';
-import { bleedRefusal, drawOne, scriptSlideOf, settlePhotoContrast, slideProblems, stubPack, isObj, type Drawn, type LibraryReport, type PhotoContrastSlide, type SlideSpec } from './designLibrary';
+import { bleedRefusal, checkRedrawn, drawOne, faceNotesOf, redrawColourNoteOf, repairNoteOf, scriptSlideOf, settlePhotoContrast, slideProblems, stubPack, isObj, type Drawn, type LibraryReport, type PhotoContrastSlide, type RepairRow, type SlideSpec } from './designLibrary';
 import { BLEED_LAYOUT, BLEED_WHY, bleedPictureRefusal } from './photoTopBleed';
 import { cleanPaste, validateScriptText } from './script';
 import { imageSlotsOf, isImageKey, type PicInfo } from './layouts/images';
 import { placeOne, unusedPictures, usedIds, withoutImages } from './imagePlace';
-import { CARD_REFUSAL, CARD_UNREAD, cardRefused, cardSidesOf, noteCardSides, UNREAD_HOLD_MS, variantOfSide } from './photoCard';
+import { CARD_NO_FACES, CARD_REFUSAL, CARD_UNREAD, cardRefused, cardSidesOf, noteCardSides, UNREAD_HOLD_MS, variantOfSide } from './photoCard';
 import { parseRef } from './layouts/images';
 import type { CarouselScript } from '../image-engine/carousel/types';
 import type { WriteProvider } from './writer';
@@ -298,13 +298,19 @@ export type SlideRedraw = { ok: true; slide: DesignedSlide; layout: string; spec
 export async function redrawLibrarySlide(lib: LibraryReport, look: Look, handle: string, i: number, ch: PickChoice & { fields?: Fields; accents?: string[] }): Promise<SlideRedraw> {
   const r = await choiceDraw(lib, look, handle, i, ch);
   if (!r.ok) return r;
-  const { cur, layout, fields, variant, invert, spec, own, d, style, contrast } = r;
+  const { cur, layout, fields, variant, invert, spec, own, d, style, contrast, checks } = r;
   const built = d.built!;
   // Round BH: the slide's contrast row and repair notes are the ones of THIS drawing (a row or a note of the slide before the redraw is not kept)
   const n = i + 1;
   const photoContrast = [...(lib.photoContrast ?? []).filter((x) => x.slide !== n), ...(contrast.row ? [contrast.row] : [])].sort((a, b) => a.slide - b.slide);
-  const repairNote = (x: string) => x.startsWith(`slide ${n}: `) && /reads on the picture \(/.test(x);
-  const codeAdjustments = [...(lib.codeAdjustments ?? []).filter((x) => !repairNote(x)), ...contrast.notes];
+  // Round BN: and so are its phone-check rows (size, edges, words, overlap, contrast) and their notes, the scrim note and the face note: nothing of the drawing before is kept for this slide
+  const at = `slide ${n}: `;
+  const staleNote = (x: string) => x.startsWith(at) && (/reads on the picture \(/.test(x) || x.startsWith(at + 'text over the picture could not be checked (') || /^slide \d+: \S+( -> \S+)? \((repaired|not repaired): /.test(x) || x.startsWith(at + 'a colour changed so the words read') || x.startsWith(at + 'the scrim behind the headline was strengthened') || x.startsWith(at + 'face check could not run'));
+  const specsNow = lib.plan!.specs.map((s, k) => (k === i ? spec : s));
+  const scrimNotes = d.adjustments.filter((x) => x.startsWith(at + 'the scrim behind the headline was strengthened'));
+  const codeAdjustments = [...(lib.codeAdjustments ?? []).filter((x) => !staleNote(x)), ...scrimNotes, ...checks.filter((c) => c.how === 'colour').map(redrawColourNoteOf), ...checks.filter((c) => c.how !== 'colour').map(repairNoteOf), ...contrast.notes, ...(await faceNotesOf(specsNow, i))];
+  const repairs = [...(lib.repairs ?? []).filter((x) => x.slide !== n), ...checks].sort((a, b) => a.slide - b.slide);
+  const redrawRepairs = [...(lib.redrawRepairs ?? []).filter((x) => x.slide !== n), ...checks.filter((c) => c.how === 'colour')].sort((a, b) => a.slide - b.slide);
   // (a picture the person pinned stays pinned through any later redraw of the slide: the pin is merged, never replaced)
   // Round N: a layout the person chose in the Layout tab is theirs: the photo shape rule never moves it
   const pinObj = { ...cur.pin, ...ch.pin, variant, cut: d.cut, invert: d.invert ? invert || 'full' : false, ...own } as NonNullable<SlideSpec['pin']>;
@@ -322,28 +328,33 @@ export async function redrawLibrarySlide(lib: LibraryReport, look: Look, handle:
     plan: { ...lib.plan!, specs },
     redraws: (lib.redraws ?? 0) + 1,
     photoContrast: photoContrast.length ? photoContrast : undefined,
+    repairs: repairs.length ? repairs : undefined,
+    redrawRepairs: redrawRepairs.length ? redrawRepairs : undefined,
     codeAdjustments,
   };
   const slide: DesignedSlide = { pack: stubPack(style, 'library'), built: { svg: built.svg, layers: built.layers as Layer[], bg: built.fieldBg ?? style.palette.bg, ...(built.devices ? { devices: built.devices } : {}), ...(built.images ? { images: built.images } : {}) } };
   return { ok: true, slide, layout, spec: pinned, library, scriptSlide: scriptSlideOf(layout, fields) };
 }
 
-type ChoiceDrawn = { ok: true; cur: SlideSpec; layout: LayoutId; fields: Fields; variant: 0 | 1; invert: false | 'full' | 'tint'; spec: SlideSpec; own: { layout?: true; look?: true }; d: Drawn; style: LibraryReport['style'] };
+/** `redrawIn`: the same slide drawn again in another style (the colour repair of the checks: Round BN). */
+type ChoiceDrawn = { ok: true; cur: SlideSpec; layout: LayoutId; fields: Fields; variant: 0 | 1; invert: false | 'full' | 'tint'; spec: SlideSpec; own: { layout?: true; look?: true }; d: Drawn; style: LibraryReport['style']; redrawIn: (s: LibraryReport['style']) => Promise<Drawn> };
 /**
  * Round AL part 3: slide `i` with a choice applied and drawn, shared by the redraw and the gallery tiles (so a tile is exactly what a click gives). No model call.
  * Round BH: then the text over its picture is measured and repaired by the same pass a new deck and a whole-deck redraw run (settlePhotoContrast: the scrim, the side label, the Round V plate
  * or other ink behind the page chrome, centred by Round AY): every one-slide path (a layout, variant, cut or invert pick, a picture moved, changed or removed, a text edit or rewrite, a
  * picture added) draws and repairs the way the deck does. Only plates and ink change, never the layout. `contrast`: the slide's row (numbered as the slide) and its repair notes.
  */
-async function choiceDraw(lib: LibraryReport, look: Look, handle: string, i: number, ch: PickChoice & { fields?: Fields; accents?: string[] }): Promise<(ChoiceDrawn & { contrast: { row: PhotoContrastSlide | null; notes: string[] } }) | { ok: false; reasons: string[] }> {
+async function choiceDraw(lib: LibraryReport, look: Look, handle: string, i: number, ch: PickChoice & { fields?: Fields; accents?: string[] }): Promise<(ChoiceDrawn & { contrast: { row: PhotoContrastSlide | null; notes: string[] }; checks: RepairRow[] }) | { ok: false; reasons: string[] }> {
   const r = await choiceDrawRaw(lib, look, handle, i, ch);
   if (!r.ok) return r;
+  // Round BN: the phone checks a new deck runs (size, edges, words, overlap, flat contrast) and the colour repair, by the step every redraw shares (checkRedrawn); the layout stays
+  const ck = await checkRedrawn(r.d, r.spec, r.style, i + 1, r.redrawIn);
   const slot: (Drawn | undefined)[] = [];
   const layouts: string[] = [];
-  slot[i] = r.d;
+  slot[i] = ck.d;
   layouts[i] = r.layout;
   const st = await settlePhotoContrast(slot, layouts);
-  return { ...r, d: st.drawn[i] ?? r.d, contrast: { row: st.rows[0] ?? null, notes: st.notes } };
+  return { ...r, d: st.drawn[i] ?? ck.d, contrast: { row: st.rows[0] ?? null, notes: st.notes }, checks: ck.rows };
 }
 async function choiceDrawRaw(lib: LibraryReport, look: Look, handle: string, i: number, ch: PickChoice & { fields?: Fields; accents?: string[] }): Promise<ChoiceDrawn | { ok: false; reasons: string[] }> {
   if (!lib.plan) return { ok: false, reasons: ['This deck has no stored plan to draw from.'] };
@@ -397,18 +408,19 @@ async function choiceDrawRaw(lib: LibraryReport, look: Look, handle: string, i: 
   if (problems.length) return { ok: false, reasons: problems };
   // Round Y: a layout or a variant the person chose in the picker is theirs: a closing then keeps the layout's own look (a text edit leaves the look to the code)
   const own = { ...(cur.pin?.layout || (ch.layout && ch.layout !== cur.layout) ? { layout: true as const } : {}), ...(cur.pin?.look || ch.variant !== undefined ? { look: true as const } : {}) };
-  const d = await drawOne({ ...spec, ...(Object.keys(own).length ? { pin: own } : {}) }, variant, style, { handle, index: i, total: lib.plan.specs.length, cut, invert, density, ...(lib.grounds?.[i] != null ? { ground: lib.grounds[i]! } : {}) });
+  const drawAs = (v: 0 | 1, st: LibraryReport['style']) => drawOne({ ...spec, ...(Object.keys(own).length ? { pin: own } : {}) }, v, st, { handle, index: i, total: lib.plan!.specs.length, cut, invert, density, ...(lib.grounds?.[i] != null ? { ground: lib.grounds[i]! } : {}) });
+  const d = await drawAs(variant, style);
   if (!d.built) return { ok: false, reasons: d.problems };
   // Round AR: photo-card puts its card on the side away from the photo's subject (saliency box and faces); with the subject under the card on both sides it is refused
   if (layout === 'photo-card' && typeof fields.image === 'string') {
     const sides = await cardSidesOf(d.built, fields.image);
     const id = parseRef(fields.image)?.id;
     if (id) noteCardSides(id, cardWords(fields), sides);
-    if (sides && !sides.best) return { ok: false, reasons: [sides.unread ? CARD_UNREAD : CARD_REFUSAL] };
+    if (sides && !sides.best) return { ok: false, reasons: [sides.unread ? CARD_UNREAD : sides.noFaceModel ? CARD_NO_FACES : CARD_REFUSAL] };
     if (sides?.best && !sides.ok[variant === 1 ? 'top' : 'bottom']) {
       const v2 = variantOfSide(sides.best);
       const d2 = await drawOne({ ...spec, ...(Object.keys(own).length ? { pin: own } : {}) }, v2, style, { handle, index: i, total: lib.plan.specs.length, cut, invert, density, ...(lib.grounds?.[i] != null ? { ground: lib.grounds[i]! } : {}) });
-      if (d2.built) return { ok: true, cur, layout, fields, variant: v2, invert, spec, own, d: d2, style };
+      if (d2.built) return { ok: true, cur, layout, fields, variant: v2, invert, spec, own, d: d2, style, redrawIn: (st) => drawAs(v2, st) };
     }
   }
   // Round AW: photo-top-bleed only with a photo that may run to the edges and a page chrome that reads on it (photoTopBleed.ts, Round V's repair); a slide already in it keeps it
@@ -418,7 +430,7 @@ async function choiceDrawRaw(lib: LibraryReport, look: Look, handle: string, i: 
     if (id) { const k = id + '|' + cardWords(fields); if (why) BLEED_REFUSED.set(k, why === BLEED_WHY.unread ? { why, until: Date.now() + UNREAD_HOLD_MS } : { why }); else BLEED_REFUSED.delete(k); }
     if (why) return { ok: false, reasons: [why] };
   }
-  return { ok: true, cur, layout, fields, variant, invert, spec, own, d, style };
+  return { ok: true, cur, layout, fields, variant, invert, spec, own, d, style, redrawIn: (st) => drawAs(variant, st) };
 }
 
 /** The deck's script with slide `i` replaced by the library slide's script form (checked by the script validator like at creation). */
