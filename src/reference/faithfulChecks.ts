@@ -85,7 +85,11 @@ export function faithfulChecks(layers: Layer[], o: { canvas: { w: number; h: num
   const gradT = gradStops ? laid.find((x) => x.t.name === 'title')?.t : undefined;
   for (const { t, b } of laid) {
     const cx = t.x + t.width / 2;
-    const cy = t.y + Math.min(b.height, t.height) / 2;
+    // Round BM: the centre of the words as DRAWN. A slot can be set in the middle or at the bottom of its box (draw/text.ts places it the same way): a number set in the middle of a tall box sits on
+    // its badge, not on the ground above it, and is measured against the badge.
+    const va = (t.style as { valign?: string }).valign;
+    const drop = va === 'middle' ? Math.max(0, (t.height - b.height) / 2) : va === 'bottom' ? Math.max(0, t.height - b.height) : 0;
+    const cy = t.y + drop + Math.min(b.height, t.height) / 2;
     const under = layers.filter((l) => l !== t && l.visible !== false && l.kind !== 'text' && cx >= l.x && cx <= l.x + l.width && cy >= l.y && cy <= l.y + l.height && l.width * l.height < o.canvas.w * o.canvas.h * 0.98);
     const top = under[under.length - 1];
     const bg = top ? flat(top) : o.bg;

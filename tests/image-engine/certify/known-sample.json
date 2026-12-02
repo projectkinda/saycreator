@@ -5,43 +5,36 @@
   "dark-quiet|cover-sticker|0|plain|typical|accent outline#0",
   "dark-quiet|cover-sticker|0|plain|typical|accent outline#1",
   "dark-quiet|cover-sticker|1|plain|typical|accent outline#0",
-  "dark-quiet|cover-sticker|1|plain|typical|accent outline#1",
-  "dark-quiet|spotlight|1|plain|typical|check contrast"
+  "dark-quiet|cover-sticker|1|plain|typical|accent outline#1"
  ],
  "editorial-collage": [
   "editorial-collage|comparison|0|plain|typical|accent outline#0",
   "editorial-collage|comparison|1|plain|typical|accent outline#0",
-  "editorial-collage|feature-slider|0|plain|typical|accent dot#0",
-  "editorial-collage|spotlight|1|plain|typical|check contrast"
+  "editorial-collage|feature-slider|0|plain|typical|accent dot#0"
  ],
  "film-paper": [
   "film-paper|comparison|0|plain|typical|accent outline#0",
-  "film-paper|comparison|1|plain|typical|accent outline#0",
-  "film-paper|spotlight|1|plain|typical|check contrast"
+  "film-paper|comparison|1|plain|typical|accent outline#0"
  ],
  "glass-gradient": [
   "glass-gradient|comparison|0|plain|typical|accent outline#0",
   "glass-gradient|comparison|1|plain|typical|accent outline#0",
-  "glass-gradient|feature-slider|0|plain|typical|accent dot#0",
-  "glass-gradient|spotlight|1|plain|typical|check contrast"
+  "glass-gradient|feature-slider|0|plain|typical|accent dot#0"
  ],
  "hot-flat": [
   "hot-flat|comparison|0|plain|typical|accent outline#0",
   "hot-flat|comparison|1|plain|typical|accent outline#0",
   "hot-flat|do-dont|1|plain|typical|accent dot#0",
-  "hot-flat|feature-slider|0|plain|typical|accent dot#0",
-  "hot-flat|spotlight|1|plain|typical|check contrast"
+  "hot-flat|feature-slider|0|plain|typical|accent dot#0"
  ],
  "mono-poster": [
   "mono-poster|comparison|0|plain|typical|accent outline#0",
-  "mono-poster|comparison|1|plain|typical|accent outline#0",
-  "mono-poster|spotlight|1|plain|typical|check contrast"
+  "mono-poster|comparison|1|plain|typical|accent outline#0"
  ],
  "object-neon": [
   "object-neon|comparison|0|plain|typical|accent outline#0",
   "object-neon|comparison|1|plain|typical|accent outline#0",
-  "object-neon|feature-slider|0|plain|typical|accent dot#0",
-  "object-neon|spotlight|1|plain|typical|check contrast"
+  "object-neon|feature-slider|0|plain|typical|accent dot#0"
  ],
  "style-1": [
   "style-1|comparison|0|plain|typical|accent outline#0",
@@ -49,8 +42,7 @@
   "style-1|cover-sticker|0|plain|typical|accent outline#0",
   "style-1|cover-sticker|0|plain|typical|accent outline#1",
   "style-1|cover-sticker|1|plain|typical|accent outline#0",
-  "style-1|cover-sticker|1|plain|typical|accent outline#1",
-  "style-1|spotlight|1|plain|typical|check contrast"
+  "style-1|cover-sticker|1|plain|typical|accent outline#1"
  ],
  "style-2": [
   "style-2|comparison|0|plain|typical|accent outline#0",
@@ -67,13 +59,10 @@
   "style-2|photo-top-bleed|0|plain|typical|accent bar#0",
   "style-2|photo-top-bleed|1|plain|typical|accent bar#0",
   "style-2|split-half|0|plain|typical|accent bar#0",
-  "style-2|spotlight|1|plain|typical|check contrast",
   "style-2|statement-question|0|plain|typical|accent bar#0",
   "style-2|statement-question|1|plain|typical|accent bar#0"
  ],
- "style-3": [
-  "style-3|spotlight|1|plain|typical|check contrast"
- ],
+ "style-3": [],
  "style-4": [
   "style-4|comparison|0|plain|typical|accent outline#0",
   "style-4|comparison|1|plain|typical|accent outline#0",
@@ -82,18 +71,15 @@
   "style-4|cover-sticker|1|plain|typical|accent outline#0",
   "style-4|cover-sticker|1|plain|typical|accent outline#1",
   "style-4|do-dont|1|plain|typical|accent dot#0",
-  "style-4|do-dont|1|plain|typical|accent dot#1",
-  "style-4|spotlight|1|plain|typical|check contrast"
+  "style-4|do-dont|1|plain|typical|accent dot#1"
  ],
  "style-5": [
   "style-5|comparison|0|plain|typical|accent outline#0",
   "style-5|comparison|1|plain|typical|accent outline#0",
-  "style-5|feature-slider|0|plain|typical|accent dot#0",
-  "style-5|spotlight|1|plain|typical|check contrast"
+  "style-5|feature-slider|0|plain|typical|accent dot#0"
  ],
  "style-6": [
-  "style-6|feature-slider|0|plain|typical|accent dot#0",
-  "style-6|spotlight|1|plain|typical|check contrast"
+  "style-6|feature-slider|0|plain|typical|accent dot#0"
  ],
  "style-7": [
   "style-7|contact-closing|0|plain|typical|accent button#0",
@@ -106,7 +92,6 @@
   "style-7|headline-card|1|plain|typical|accent button#0",
   "style-7|spotlight|0|plain|typical|accent button#0",
   "style-7|spotlight|1|plain|typical|accent marker/chip#0",
-  "style-7|spotlight|1|plain|typical|check contrast",
   "style-7|stat-grid|0|plain|typical|accent marker/chip#0",
   "style-7|stat-grid|1|plain|typical|accent button#0",
   "style-7|timeline|0|plain|typical|accent button#0",
@@ -126,8 +111,7 @@
  "upload-flat-card": [
   "upload-flat-card|comparison|0|plain|typical|accent outline#0",
   "upload-flat-card|comparison|1|plain|typical|accent outline#0",
-  "upload-flat-card|feature-slider|0|plain|typical|accent dot#0",
-  "upload-flat-card|spotlight|1|plain|typical|check contrast"
+  "upload-flat-card|feature-slider|0|plain|typical|accent dot#0"
  ],
  "upload-gradient": [
   "upload-gradient|card-grid|0|plain|typical|check contrast",
@@ -150,15 +134,13 @@
  "upload-text-poster": [
   "upload-text-poster|comparison|0|plain|typical|accent outline#0",
   "upload-text-poster|comparison|1|plain|typical|accent outline#0",
-  "upload-text-poster|do-dont|1|plain|typical|accent dot#0",
-  "upload-text-poster|spotlight|1|plain|typical|check contrast"
+  "upload-text-poster|do-dont|1|plain|typical|accent dot#0"
  ],
  "upload-whatsapp-photo": [
   "upload-whatsapp-photo|comparison|0|plain|typical|accent outline#0",
   "upload-whatsapp-photo|comparison|1|plain|typical|accent outline#0",
   "upload-whatsapp-photo|do-dont|1|plain|typical|accent dot#0",
   "upload-whatsapp-photo|feature-slider|0|plain|typical|accent dot#0",
-  "upload-whatsapp-photo|spotlight|1|plain|typical|check contrast",
   "upload-whatsapp-photo|title-over-photo|0|plain|typical|accent button#0",
   "upload-whatsapp-photo|title-over-photo|1|plain|typical|accent button#0"
  ]
