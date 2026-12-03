@@ -9,7 +9,7 @@ import type { ObjectInput } from '../image-engine/photo/objects';
 import type { PhotoInput } from '../image-engine/photo/zones';
 import { setPictureResolver } from '../reference/faithful';
 import { readContentOf, type ContentReading, type PictureContent } from './pictureKind';
-import { cropOfBars, findBars, type CropRect } from './letterbox';
+import { cropOfBars, findBars, findGreyBars, mergeCrops, type CropRect } from './letterbox';
 import { deletePicture, getPicture, isQuotaError, putPicture, storageRoom, type StoredPicture } from './photoStore';
 
 /** What the project remembers about a picture (the picture itself is in the browser's storage). */
@@ -26,7 +26,7 @@ export interface PictureMeta {
   label?: string;
   /** Round AE: the name box was filled by the automatic description (the person has not typed it). Typing in the box clears this; a typed name is never overwritten. */
   labelAuto?: boolean;
-  /** Round N: black letterbox bars found when the picture was added (a photo only): the part of the picture without them, in its own pixels. The file is never changed. */
+  /** Round N: black letterbox bars (Round BO: or flat dark-grey ones, tone 'grey') found when the picture was added (a photo only): the part of the picture without them, in its own pixels. The file is never changed. */
   crop?: CropRect;
   /** Round N: the person switched on "Keep the full picture": the crop is not used. */
   fullPicture?: boolean;
@@ -76,7 +76,21 @@ function barsCrop(c: HTMLCanvasElement, W: number, H: number): CropRect | null {
     s.height = h;
     const g = s.getContext('2d', { willReadFrequently: true })!;
     g.drawImage(c, 0, 0, w, h);
-    return cropOfBars(findBars(g.getImageData(0, 0, w, h).data, w, h), w, h, W, H);
+    const b = findBars(g.getImageData(0, 0, w, h).data, w, h);
+    const black = cropOfBars(b, w, h, W, H);
+    // Round BO: flat dark-grey bars on a side pair without black ones, read on the full working copy (a small copy averages a dark photo's grain away)
+    // (its own guard: when the grey look-up cannot read the copy, the black crop stands as it always did)
+    const rows = !b.top && !b.bottom, cols = !b.left && !b.right;
+    let grey: CropRect | null = null;
+    if (rows || cols) {
+      try {
+        const gc = cropOfBars(findGreyBars(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { rows, cols }), c.width, c.height, W, H);
+        grey = gc ? { ...gc, tone: 'grey' } : null;
+      } catch {
+        grey = null;
+      }
+    }
+    return mergeCrops(black, grey, W, H);
   } catch {
     return null;
   }
@@ -127,7 +141,7 @@ export async function prepare(file: File, kind: 'photo' | 'object'): Promise<Pre
     const work = kind === 'photo' ? await canvasBlob(c, 'image/jpeg', 0.92) : await canvasBlob(c, 'image/png');
     if (kind === 'photo' && Math.min(width, height) < 700) notes.push(`"${file.name}" is small (${width} by ${height} pixels), so it will look soft on a full slide.`);
     const rd = kind === 'photo' ? readingOf(c, ww, wh, /png/i.test(file.type), file.name) : {};
-    // Round N: black letterbox bars, looked for on a copy at most 600 px on its long side; the crop is used only while the picture counts as a photo (never for a screenshot)
+    // Round N: black letterbox bars (Round BO: and flat dark-grey ones on both sides), looked for on a copy at most 600 px on its long side; the crop is used only while the picture counts as a photo (never for a screenshot)
     const crop = kind === 'photo' ? barsCrop(c, width, height) : null;
     return { stored: { id: newId(), kind, name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'picture', original: file, work, width, height, workWidth: ww, workHeight: wh, addedAt: Date.now() }, notes, ...rd, ...(crop ? { crop } : {}) };
   } finally {

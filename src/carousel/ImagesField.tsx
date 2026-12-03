@@ -99,7 +99,7 @@ export function ImagesField({ pictures, addFiles, onRemove, onMove, onContent, o
                 <button type="button" className="chip-btn" data-testid={`image-${i}-content`} data-content={contentOr(p.content) === 'screenshot' ? 'screenshot' : 'photo'} aria-label={contentOr(p.content) === 'screenshot' ? `Image ${i + 1} is a screenshot. Switch it to a photo.` : `Image ${i + 1} is a photo. Switch it to a screenshot.`} title={contentOr(p.content) === 'screenshot' ? 'A screenshot never goes behind text. Click to make it a photo.' : 'Click if this is a screenshot: a screenshot never goes behind text.'} disabled={disabled || !onContent} onClick={() => onContent?.(p.id, contentOr(p.content) === 'screenshot' ? 'photo' : 'screenshot')}>{contentOr(p.content) === 'screenshot' ? 'Screenshot' : 'Photo'}</button>
                 {p.crop && contentOr(p.content) !== 'screenshot' && (
                   <span className="cr-pic-bars small" data-testid={`image-${i}-bars`}>
-                    {p.fullPicture ? 'This picture has black bars; the full picture is used.' : 'Black bars were cropped off.'}
+                    {p.crop.tone === 'grey' ? (p.fullPicture ? 'This picture has dark grey bars; the full picture is used.' : 'Dark grey bars were cropped off.') : p.fullPicture ? 'This picture has black bars; the full picture is used.' : 'Black bars were cropped off.'}
                     <label className="cr-pic-bars-switch">
                       <input type="checkbox" role="switch" aria-checked={!!p.fullPicture} checked={!!p.fullPicture} disabled={disabled || !onFullPicture} data-testid={`image-${i}-full`} onChange={(e) => onFullPicture?.(p.id, e.target.checked)} />
                       <span>Keep the full picture</span>
@@ -116,7 +116,7 @@ export function ImagesField({ pictures, addFiles, onRemove, onMove, onContent, o
                         <input type="checkbox" role="switch" aria-checked={fi.fill && !keepsBars} checked={fi.fill && !keepsBars} disabled={disabled || !onFill || keepsBars} data-testid={`image-${i}-fill-switch`} onChange={(e) => onFill?.(p.id, e.target.checked)} />
                         <span>Fill the slide</span>
                       </label>
-                      <span data-testid={`image-${i}-fill-note`}>{keepsBars ? 'Off while the full picture is kept: a photo kept with its black bars is never cut.' : fillSentence(fi)}</span>
+                      <span data-testid={`image-${i}-fill-note`}>{keepsBars ? `Off while the full picture is kept: a photo kept with its ${p.crop?.tone === 'grey' ? 'dark grey' : 'black'} bars is never cut.` : fillSentence(fi)}</span>
                     </span>
                   );
                 })()}

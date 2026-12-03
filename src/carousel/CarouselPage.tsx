@@ -749,7 +749,7 @@ export default function CarouselPage() {
     const pack = presetPackFor(doc.style) ?? activeReference()?.pack ?? null;
     const images = photoInfos.map((p) => (p.id === id ? { ...p, ...size } : p));
     const out = await redrawLibraryDeck({ ...lib, plan: { ...lib.plan, specs } }, { pack, hasPhoto: hasPhotoLook, images, site: profileWebsite() }, options.handle.trim() || doc.script?.brand.handle || '');
-    apply(patches.setDesigned({ ...d0, slides: out.slides, layouts: out.layouts, library: out.library }, full ? 'Keep the full picture' : 'Crop off the black bars'));
+    apply(patches.setDesigned({ ...d0, slides: out.slides, layouts: out.layouts, library: out.library }, full ? 'Keep the full picture' : meta.crop?.tone === 'grey' ? 'Crop off the dark grey bars' : 'Crop off the black bars'));
   };
   /** Round U: "Fill the slide" on or off for a photo: the slides are drawn again (the picture references do not change; one undo step, no model call). */
   const setFill = async (id: string, on: boolean) => {
