@@ -86,6 +86,15 @@ export const withAccent = (slide0: Record<string, unknown>, headline: string, f:
   const italic = !!st.deco?.italicAccent && !st.devices.marker && st.accentStyle === 'text' ? { italic: true } : {};
   return { ...slide, accent: items.length === 1 ? { ...items[0], style: st.accentStyle, ...italic } : items.map((x) => ({ ...x, style: st.accentStyle, ...italic })) };
 };
+/**
+ * Round BR: the highlighted phrases of a slide (the `accent` withAccent gives it) in the form the text measure takes (lineTexts, Draw.text's `acc`): the planner measures a headline the way the
+ * drawing lays it out, each phrase kept whole on one line with a marker bar's padding. Undefined when the slide has no highlight.
+ */
+export const accentMeasureOf = (accent: unknown, st: LayoutStyle): { phrases: string[]; within: (string | undefined)[]; marker: boolean } | undefined => {
+  const list = (Array.isArray(accent) ? accent : accent ? [accent] : []) as ({ phrase?: string; within?: string } | string)[];
+  const items = list.map((a) => (typeof a === 'string' ? { phrase: a, within: undefined } : { phrase: String(a.phrase ?? ''), within: a.within })).filter((x) => x.phrase);
+  return items.length ? { phrases: items.map((x) => x.phrase), within: items.map((x) => x.within), marker: st.accentStyle === 'marker' } : undefined;
+};
 /** A headline of three words or fewer is set big (up to 220 px, the statement mechanism puts it back after the engine's fit): the longest word must still fit the width. */
 const heroTitle = (d: Draw, text: string, align: 'left' | 'center', size = 140, gap = 0, lines = 3) => {
   let sz = size;

@@ -2,11 +2,11 @@
 // The picture is a field ("image", "image2" ...): a data: URL of a picture the person supplied (there is no upload yet, so nothing sets it by itself). With a picture the layout draws it
 // cropped to its slot (cover fit, corners rounded like the preset's cards); WITHOUT one the layout draws its own text-only form (a prose page, a statement, number discs, a comparison with
 // tick and cross badges ...): never an empty box. The writer is only offered these layouts when the deck has a picture. No text is ever drawn over a picture, so no scrim is needed.
-import { CARD_PAD, Draw, lineTexts, measure, nearestWeight, S } from './draw';
+import { CARD_PAD, Draw, lineTexts, measure, nearestWeight, S, type TextOpts } from './draw';
 import { measureWidth } from '../../image-engine/draw/text';
 import { chromeFor } from './chrome';
 import { chromeBoxes } from './chromeAvoid';
-import { arr, layoutDef, mk, place, str, withAccent } from './library';
+import { accentMeasureOf, arr, layoutDef, mk, place, str, withAccent } from './library';
 import type { Cx, ImageSlotDef, LayoutDef, LayoutStyle, Orientation, Plan, PlanImage } from './types';
 import { FILL_BUDGET } from './fillSlide';
 import { fieldBottomOf } from './proseLead';
@@ -173,11 +173,12 @@ const HEAD_REF = 140;
  * most 4 lines (balanced, as the engine sets it) and has no line of one small word ("and", "a"); then the first that gives 4 lines even with such a word; only then a fifth line, down to
  * `floor` (never under it). A word wider than the column at a size rules that size out.
  */
-export function sideHeadSize(head: string, st: LayoutStyle, tw: number, normal: number, floor = 72, /** Round AG: room left beside the longest word (the wrap still uses the whole column). */ slack = 0): number {
+export function sideHeadSize(head: string, st: LayoutStyle, tw: number, normal: number, floor = 72, /** Round AG: room left beside the longest word (the wrap still uses the whole column). */ slack = 0, /** Round BR: the highlight the drawing sets (accentMeasureOf). */ acc?: TextOpts['acc']): number {
   const wt = nearestWeight(st.fonts.headline, 800);
   const words = head.split(/\s+/).filter(Boolean);
   const fits = (s: number) => words.every((x) => measureWidth(x, st.fonts.headline, wt, s) <= (tw - slack) * 0.98);
-  const lines = (s: number) => lineTexts(head, st.fonts.headline, wt, s, tw, 1.05, { phrases: [], marker: false });
+  // Round BR: the lines counted as the drawing lays them out, with the highlight (its phrase kept together where it fits, a marker bar's padding)
+  const lines = (s: number) => lineTexts(head, st.fonts.headline, wt, s, tw, 1.05, acc ?? { phrases: [], marker: false });
   const weak = (ls: string[]) => ls.length > 1 && ls.some((l) => { const w = l.trim().split(/\s+/).filter(Boolean); return w.length === 1 && w[0].length <= 3; });
   const lo = Math.max(floor, Math.round((normal * 0.7) / 4) * 4);
   for (let s = normal; s >= lo; s -= 4) if (fits(s) && lines(s).length <= 4 && !weak(lines(s))) return s;
@@ -190,12 +191,13 @@ export function sideHeadSize(head: string, st: LayoutStyle, tw: number, normal: 
  * The size the headline takes beside a tall picture: the largest from the reference size down to 85% of it at which it wraps to at most 4 lines in the text column (the picture panel is at most 45% of the
  * width) with no word wider than the column. Null when it does not fit: the slide is then the stacked version (the picture below the text).
  */
-const panelHeadSize = (st: LayoutStyle, text: string): number | null => {
+const panelHeadSize = (st: LayoutStyle, text: string, /** Round BR: the highlight the drawing sets (accentMeasureOf). */ acc?: TextOpts['acc']): number | null => {
   const w = SLIDE_W - PANEL_W - 40 - 48 - 6;
   const wt = nearestWeight(st.fonts.headline, 800);
   const words = text.split(/\s+/).filter(Boolean);
   for (let z = HEAD_REF; z >= Math.ceil(HEAD_REF * 0.85); z -= 3) {
-    if (words.every((x) => measureWidth(x, st.fonts.headline, wt, z) <= w * 0.98) && measure(text, st.fonts.headline, wt, z, w, 1.05).n <= 4) return z;
+    // Round BR: the line count is also the one the drawing makes with the highlight (a marker bar's padding can add a line)
+    if (words.every((x) => measureWidth(x, st.fonts.headline, wt, z) <= w * 0.98) && measure(text, st.fonts.headline, wt, z, w, 1.05).n <= 4 && (!acc || lineTexts(text, st.fonts.headline, wt, z, w, 1.05, acc).length <= 4)) return z;
   }
   return null;
 };
@@ -213,7 +215,7 @@ export const SIDE_SLACK = 24;
  * fill (fillSlide.FILL_BUDGET; whether it really fills is the drawing's choice: the subject and the faces must stay inside). The widest half that fits wins. Null: no width fits (the caller draws
  * its other form). v 0: the picture on the right; v 1: on the left. The body may be empty. Deterministic: it depends on the words, the style's fonts and the picture's shape only.
  */
-export function sideSplit(img: string, head: string, body: string, v: 0 | 1, st: LayoutStyle, cx: Cx, slide: Plan['slide']): Plan | null {
+export function sideSplit(img: string, head: string, body: string, v: 0 | 1, st: LayoutStyle, cx: Cx, slide: Plan['slide'], /** Round BR: the highlight the drawing sets in the headline (accentMeasureOf). */ acc?: TextOpts['acc']): Plan | null {
   const sh = shapeOf(img);
   if (!sh || (sh.kind !== 'tall' && sh.kind !== 'portrait')) return null;
   const ZONE_TOP = zoneTopOf(st);
@@ -232,16 +234,20 @@ export function sideSplit(img: string, head: string, body: string, v: 0 | 1, st:
     }
     const tw = SLIDE_W - W - 48 - 32;
     // a narrower half keeps 24 px of room for the headline's longest word (SIDE_SLACK): a word measured at the very edge of the column was set smaller by the text fit afterwards
-    const z = sideHeadSize(head, st, tw, 120, 72, W < HALF_W ? SIDE_SLACK : 0);
+    const z = sideHeadSize(head, st, tw, 120, 72, W < HALF_W ? SIDE_SLACK : 0, acc);
     // the headline and the body must both fit the narrow column (inside the half's height, with room above and below)
-    const colH = z ? measure(head, st.fonts.headline, wt, z, tw, 1.05).h + (body ? 24 + measure(body, st.fonts.body, 400, 44, tw, 1.3).h : 0) : 0;
-    if (!z || colH > HALF_H - 160) continue;
+    // Round BR: the headline measured the way the drawing lays it out (its highlight kept whole, with a marker's padding): a highlight that adds a line counts here, and a headline over the
+    // slot's 5 lines takes the next narrower half (or the top or bottom half), never a slot the fit step would widen across the photo
+    const hm = z ? measure(head, st.fonts.headline, wt, z, tw, 1.05) : null;
+    const hn = hm ? Math.max(hm.n, acc ? lineTexts(head, st.fonts.headline, wt, z, tw, 1.05, acc).length : 0) : 0;
+    const colH = hm ? (hm.h / hm.n) * hn + (body ? 24 + measure(body, st.fonts.body, 400, 44, tw, 1.3).h : 0) : 0;
+    if (!z || hn > 5 || colH > HALF_H - 160) continue;
     const d = place(st, cx, 'top', (d) => {
       const right = v === 0;
       d.image(img, right ? SLIDE_W - W : 0, ZONE_TOP, W, HALF_H, { rx: 0 });
       const tx = right ? 48 : W + 32;
       const texts = (t: Draw) => {
-        t.text('title', head, { x: tx, w: tw, size: z, max: z, weight: 800, font: 'h', lines: 5, min: 72, gap: 24 });
+        t.text('title', head, { x: tx, w: tw, size: z, max: z, weight: 800, font: 'h', lines: 5, min: 72, gap: 24, acc });
         if (body) t.text('body', body, { x: tx, w: tw, size: 44, max: 48, lines: 12, min: 44, lh: 1.3 });
       };
       d.y = ZONE_TOP + Math.max(0, Math.round((HALF_H - heightOf(d, texts)) / 2));
@@ -295,10 +301,12 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
         if (str(f, 'body')) t.text('body', str(f, 'body'), { size: 56, max: 64, lines: 4, min: 44, lh: 1.3, gap: v === 0 ? 40 : 0 });
       };
       // a tall or portrait picture: a half-and-half split (the picture edge to edge on one side)
-      const panelZ = panelShape(img) && v === 0 ? panelHeadSize(st, head) : null;
+      // Round BR: the writer's highlight (the drawing adds it from the fields), measured with the headline
+      const acc = accentMeasureOf(withAccent({}, '', f, st).accent, st);
+      const panelZ = panelShape(img) && v === 0 ? panelHeadSize(st, head, acc) : null;
       if (panelZ) {
         const d = place(st, cx, 'top', (d) => splitPanel(d, img, 0, (t, x, w) => {
-          t.text('title', head, { x, w, size: panelZ, max: panelZ, weight: 800, font: 'h', lines: 4, min: 72, gap: 28 });
+          t.text('title', head, { x, w, size: panelZ, max: panelZ, weight: 800, font: 'h', lines: 4, min: 72, gap: 28, acc });
           if (str(f, 'body')) t.text('body', str(f, 'body'), { x, w, size: 44, max: 48, lines: 12, min: 44, lh: 1.3 });
         }));
         return mk(d, { noBalance: true, type: slideType(d), fitAs: 'headline-body-image', slide: rowsSlide(d, head) });
@@ -307,7 +315,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
       // right half that narrows until they fit (sideSplit, split-half's side form: picture right for "picture below", left for "picture above"), not whole and small in a wide band.
       // cover-art hands its portrait pictures to this layout, so it gets the same. A screenshot keeps the forms below.
       if (panelShape(img) && parseRef(img)?.photo && !cx.noSide) {
-        const s = sideSplit(img, head, str(f, 'body'), v, st, cx, { type: 'content', headline: head, body: str(f, 'body') });
+        const s = sideSplit(img, head, str(f, 'body'), v, st, cx, { type: 'content', headline: head, body: str(f, 'body') }, acc);
         if (s) return s;
       }
       // "picture above": the hero band, edge to edge over more than half of the slide (a tall picture too: it shows its top). A tall picture with a headline too long for the split column is the stacked version below
@@ -420,7 +428,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
       // a tall or portrait picture is never cropped into a circle: a half-and-half split shows it (its top)
       // Round AG: on the deck's first slide (the cover) not in a picture half beside the words, which reads as a content slide: the photo is shown as before and the shape pass gives the
       // cover its full-bleed form (title-over-photo) when that shows the photo larger
-      if (panelShape(img)) return layoutDef('headline-body-image')!.plan({ headline: str(f, 'headline'), ...(sub ? { body: sub } : { body: '' }), image: img }, v, st, cx.first ? { ...cx, noSide: true } : cx);
+      if (panelShape(img)) return layoutDef('headline-body-image')!.plan({ headline: str(f, 'headline'), ...(sub ? { body: sub } : { body: '' }), image: img, ...(f.accent !== undefined ? { accent: f.accent } : {}) }, v, st, cx.first ? { ...cx, noSide: true } : cx);
       // a circle only for a nearly square picture (aspect 0.7 to 1.4); any other shape takes the wide block
       const round = v === 0 && (!sh || nearSquare(sh.aspect));
       const d = place(st, cx, 'center', (d) => {
@@ -450,7 +458,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
         t.text('body', str(f, 'intro'), { size: 56, max: 64, lines: 3, min: 44, lh: 1.3, gap: v === 0 ? 40 : 0 });
       };
       // (the split is the headline-body-image split: the same words in the same two columns)
-      if (panelShape(img)) return layoutDef('headline-body-image')!.plan({ headline: str(f, 'headline'), body: str(f, 'intro'), image: img }, v, st, cx);
+      if (panelShape(img)) return layoutDef('headline-body-image')!.plan({ headline: str(f, 'headline'), body: str(f, 'intro'), image: img, ...(f.accent !== undefined ? { accent: f.accent } : {}) }, v, st, cx);
       if (v === 1) {
         const d = place(st, cx, 'top', (d) => {
           heroBand(d, img, (t) => {
@@ -709,7 +717,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
       const slide = withAccent({ type: 'content', headline: head, body }, head, f, st);
       // a tall or portrait picture: a left or right half (655 x 1114: 50.0% of the slide); the headline takes the largest size at which it wraps to 5 lines or fewer in the text column.
       // Round AG: a photo whose words do not fit beside the half takes a narrower half (sideSplit) before it falls back to the top or bottom half below
-      const s = sideSplit(img, head, body, v, st, cx, slide);
+      const s = sideSplit(img, head, body, v, st, cx, slide, accentMeasureOf(slide.accent, st));
       if (s) return s;
       // any other picture (or a headline too long for the side column): a top or bottom half (1080 x 675: 50.0% of the slide)
       const d = place(st, cx, 'top', (d) => {
@@ -799,15 +807,17 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
       }
       const kinds = imgs.map((q) => shapeOf(q)?.kind);
       const tallBoth = kinds.every((k) => k === 'tall' || k === 'portrait');
+      // Round BR: the headline is measured with its highlight, so a highlight that adds a line moves the pictures down instead of the words running onto them
+      const acc = accentMeasureOf(withAccent({}, head, f, st).accent, st);
       const d = place(st, cx, 'center', (d) => {
-        d.text('title', head, { size: 84, max: 100, weight: 800, font: 'h', lines: 2, min: 72, gap: 28 });
+        d.text('title', head, { size: 84, max: 100, weight: 800, font: 'h', lines: 2, min: 72, gap: 28, acc });
         const capH = (t: Draw, w: number) => Math.max(...caps.map((c) => (c ? heightOf(t, (q) => q.text('body', c, { w, size: 44, max: 48, lines: 2, min: 44, lh: 1.25 })) : 0)));
         if (tallBoth) {
           // side by side: two tall columns
           const gap = 28;
           const w = Math.floor((d.w - gap) / 2);
           const ch = capH(d, w);
-          const ph = room(d, heightOf(d, (t) => t.text('title', head, { size: 84, max: 100, weight: 800, font: 'h', lines: 2, min: 72, gap: 28 })) + (ch ? ch + 20 : 0), 420, v === 1 ? 760 : 620);
+          const ph = room(d, heightOf(d, (t) => t.text('title', head, { size: 84, max: 100, weight: 800, font: 'h', lines: 2, min: 72, gap: 28, acc })) + (ch ? ch + 20 : 0), 420, v === 1 ? 760 : 620);
           const y0 = d.y;
           imgs.forEach((q, i) => {
             const x = d.x0 + i * (w + gap);
@@ -818,7 +828,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
         } else {
           // stacked: two wide pictures, each with its caption under it
           const ch = Math.max(...caps.map((c) => (c ? heightOf(d, (t) => t.text('body', c, { size: 44, max: 48, lines: 1, min: 44 })) : 0)));
-          const used = heightOf(d, (t) => t.text('title', head, { size: 84, max: 100, weight: 800, font: 'h', lines: 2, min: 72, gap: 28 })) + 2 * (ch ? ch + 16 : 0) + 24;
+          const used = heightOf(d, (t) => t.text('title', head, { size: 84, max: 100, weight: 800, font: 'h', lines: 2, min: 72, gap: 28, acc })) + 2 * (ch ? ch + 16 : 0) + 24;
           const ph = Math.max(220, Math.min(520, Math.floor(((d.fy1 - d.fy0) * 0.97 - used) / 2)));
           imgs.forEach((q, i) => {
             const y0 = d.y;
@@ -909,9 +919,11 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
         d.path(`M ${px + PW / 2 - 44} ${py + 34} L ${px + PW / 2 + 44} ${py + 34}`, { stroke: '$text', sw: 22, cap: true, y0: py + 22, y1: py + 46 });
         const tw = d.w - PW - 48;
         const tx = left ? d.x0 + PW + 48 : d.x0;
-        const z = sideHeadSize(head, st, tw, 112) || 72;
+        // Round BR: the headline measured with its highlight (the slide's own)
+        const acc = accentMeasureOf(slide.accent, st);
+        const z = sideHeadSize(head, st, tw, 112, 72, 0, acc) || 72;
         const texts = (t: Draw) => {
-          t.text('title', head, { x: tx, w: tw, size: z, max: z, weight: 800, font: 'h', lines: 6, min: 72, gap: body ? 24 : 0 });
+          t.text('title', head, { x: tx, w: tw, size: z, max: z, weight: 800, font: 'h', lines: 6, min: 72, gap: body ? 24 : 0, acc });
           if (body) t.text('body', body, { x: tx, w: tw, size: 48, max: 52, lines: 8, min: 44, lh: 1.3 });
         };
         d.y = d.fy0 + Math.max(0, Math.round((d.fy1 - d.fy0 - heightOf(d, texts)) / 2));
@@ -969,6 +981,8 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
       const sh = img ? shapeOf(img) : null;
       if (!img || !sh || !(sh.kind === 'tall' || sh.kind === 'portrait')) return layoutDef('numbered-list')!.plan({ title, items }, v, st, cx);
       const mode = listMarks(title, items, 0);
+      // Round BR: the title measured with its highlight (the slide's own: the writer's, else the last word)
+      const acc = accentMeasureOf(withAccent({}, title, f, st).accent, st);
       const d = place(st, cx, 'top', (d) => {
         const GAP = 40;
         const phone = sh.aspect <= 0.62;
@@ -976,8 +990,9 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
         // the picture takes about 40% of the width (432 px, the picture on the right); it gives up width (down to 340 px) only when the list needs the room
         const colH = (pw: number) => {
           const tw = SLIDE_W - 96 - pw - GAP;
-          const z = sideHeadSize(title, st, tw, 96, 56) || 56;
-          return measure(title, st.fonts.headline, hw, z, tw, 1.05).h + 28 + items.reduce((a, it, i) => a + listRowH(st, it, tw - MARK_W[mode]) + (i < items.length - 1 ? ROW_GAP : 0), 0);
+          const z = sideHeadSize(title, st, tw, 96, 56, 0, acc) || 56;
+          const tm = measure(title, st.fonts.headline, hw, z, tw, 1.05);
+          return (tm.h / tm.n) * Math.max(tm.n, acc ? lineTexts(title, st.fonts.headline, hw, z, tw, 1.05, acc).length : 0) + 28 + items.reduce((a, it, i) => a + listRowH(st, it, tw - MARK_W[mode]) + (i < items.length - 1 ? ROW_GAP : 0), 0);
         };
         let pw = 432;
         while (pw > 340 && colH(pw) > 1060 - 60) pw -= 20;
@@ -993,9 +1008,9 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
           const r0 = 56;
           d.path(`M ${px + r0} ${py} L ${px + pw - r0} ${py} Q ${px + pw} ${py} ${px + pw} ${py + r0} L ${px + pw} ${py + PH - r0} Q ${px + pw} ${py + PH} ${px + pw - r0} ${py + PH} L ${px + r0} ${py + PH} Q ${px} ${py + PH} ${px} ${py + PH - r0} L ${px} ${py + r0} Q ${px} ${py} ${px + r0} ${py} Z`, { stroke: '$text', sw: B, cap: true, y0: py, y1: py + PH });
         } else d.image(img, px, ZONE_TOP, pw, 1060, { rx: rad(st) });
-        const z = sideHeadSize(title, st, tw0, 96, 56) || 56;
+        const z = sideHeadSize(title, st, tw0, 96, 56, 0, acc) || 56;
         const texts = (t: Draw) => {
-          t.text('title', title, { x: tx0, w: tw0, size: z, max: z, weight: 800, font: 'h', lines: 5, min: 56, gap: 28 });
+          t.text('title', title, { x: tx0, w: tw0, size: z, max: z, weight: 800, font: 'h', lines: 5, min: 56, gap: 28, acc });
           listRows(t, st, items, tx0, tw0, mode);
         };
         d.y = ZONE_TOP + Math.max(0, Math.round((1060 - heightOf(d, texts)) / 2));

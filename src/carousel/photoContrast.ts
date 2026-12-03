@@ -4,7 +4,7 @@
 // background (the 90th: the bright parts are what wash light text out), dark text against a low one (the 10th). The WCAG contrast ratio of the text colour against that luminance must reach 3:1 for
 // large text (48 px or more on the 1080-wide slide: every headline) and 4.5:1 for smaller text (body, captions, the page chrome). Nothing here calls a model.
 import { layoutText } from '../image-engine/draw/text';
-import type { TextLayer } from '../image-engine/types';
+import type { Layer, TextLayer } from '../image-engine/types';
 import { svgToPng } from '../reference/faithful';
 import { pictureReadable } from './layouts/pictureFit';
 import type { Built } from './layouts';
@@ -219,6 +219,84 @@ export function photoContrastSentence(m: PhotoContrastReading): string {
   if (m.unread?.length) return `Text over the picture: could not check. ${unreadContrastWhy(m.unread)}`;
   const part = (r: PhotoContrastRole) => `${r.role === 'recurring' ? 'page chrome' : r.role === 'side-label' ? 'side label (page chrome)' : r.role} ${r.ratio.toFixed(2)}:1 (needs ${r.threshold}:1${r.pass ? '' : ', too low'})`;
   return `Text over the picture, measured on the slide as drawn (${LIGHT_PERCENTILE}th percentile of the pixels behind light text, ${100 - LIGHT_PERCENTILE}th behind dark text): ${m.roles.map(part).join('; ')}.`;
+}
+
+// ----- Round BR: the checks a faithful library slide carries for its pictures -----
+/** The role of a text slot in plain words (the report and the Studio). */
+const plainRole = (role: string): string => (role === 'title' ? 'the headline' : role === 'body' ? 'the text' : role === 'recurring' ? 'the page chrome' : role === 'side-label' ? 'the side label (page chrome)' : `the ${role}`);
+/**
+ * Round BR: the photo-contrast check. A measured text slot on a picture that stays under its threshold fails it (a slot that could not be measured is not a failure here: its warning says
+ * "could not check"). Null when nothing on the slide was measured.
+ */
+export function photoContrastCheck(m: PhotoContrastReading | null): { pass: boolean; reason: string } | null {
+  const measured = (m?.roles ?? []).filter((r) => r.checked !== false);
+  if (!measured.length) return null;
+  const low = measured.filter((r) => !r.pass);
+  return low.length
+    ? { pass: false, reason: `Some words on the photo are hard to read: ${low.map((r) => `${plainRole(r.role)} ${r.ratio.toFixed(2)}:1 (needs ${r.threshold}:1)`).join('; ')}.` }
+    : { pass: true, reason: `The words on the photo read (${measured.map((r) => `${plainRole(r.role)} ${r.ratio.toFixed(2)}:1`).join('; ')}).` };
+}
+/** One drawn picture with what is visible of it (its clip and the drawn image, intersected) and the text roles its layout planned on it. */
+interface DrawnPhoto { box: Box; over: Set<string> | null }
+const cut = (a: Box, b: Box): Box | null => { const x0 = Math.max(a.x, b.x), y0 = Math.max(a.y, b.y), x1 = Math.min(a.x + a.w, b.x + b.w), y1 = Math.min(a.y + a.h, b.y + b.h); return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null; };
+/** The pictures of a library drawing (build.ts): each <image> clipped by "pic<slide>x<n>" (or masked by "pic<slide>x<n>m"), with its data-text-over list (null on a drawing made before Round BR). */
+export function drawnPhotosOfSvg(svg: string): DrawnPhoto[] {
+  const clips = new Map<string, Box>();
+  for (const m of svg.matchAll(/<clipPath id="(pic\d+x\d+)">\s*<(rect|circle)\b([^>]*)\/?>/g)) {
+    const a = new Map([...m[3].matchAll(/([a-z]+)="(-?[\d.]+)"/g)].map((x) => [x[1], Number(x[2])]));
+    const g = (k: string) => a.get(k) ?? NaN;
+    const b = m[2] === 'rect' ? { x: g('x'), y: g('y'), w: g('width'), h: g('height') } : { x: g('cx') - g('r'), y: g('cy') - g('r'), w: 2 * g('r'), h: 2 * g('r') };
+    if ([b.x, b.y, b.w, b.h].every(Number.isFinite)) clips.set(m[1], b);
+  }
+  const out: DrawnPhoto[] = [];
+  for (const m of svg.matchAll(/<image\b([^>]*?)\/?>/g)) {
+    const a = m[1];
+    const id = /(?:clip-path|mask)="url\(#(pic\d+x\d+)m?\)"/.exec(a)?.[1];
+    if (!id || !clips.has(id)) continue;
+    const num = (k: string) => Number(new RegExp(`\\s${k}="(-?[\\d.]+)"`).exec(a)?.[1]);
+    const ib = { x: num('x'), y: num('y'), w: num('width'), h: num('height') };
+    const clip = clips.get(id)!;
+    const box = [ib.x, ib.y, ib.w, ib.h].every(Number.isFinite) ? cut(ib, clip) : clip;
+    const over = /\sdata-text-over="([^"]*)"/.exec(a);
+    if (box) out.push({ box, over: over ? new Set(over[1].split(/\s+/).filter(Boolean)) : null });
+  }
+  return out;
+}
+/**
+ * Round BR: the text-on-photo check, from the drawn geometry alone (no layout names): every word of a text slot is laid out as the drawing lays it (layoutText); a word lying on a picture's
+ * visible area (8 px across and half its line's height or more) is a hit unless the layout planned that slot on that picture (data-text-over, written by build.ts from the plan's own boxes).
+ * The page chrome is left to the photo-contrast check (it is placed over full-bleed photos on purpose). `checked` is false when the slide has no picture this check can read (none, or a drawing
+ * made before Round BR, which carries no plan list).
+ */
+export function textOnPhoto(layers: Layer[], svg: string): { checked: boolean; hits: { role: string; words: string[] }[] } {
+  const photos = drawnPhotosOfSvg(svg).filter((p): p is { box: Box; over: Set<string> } => p.over !== null);
+  if (!photos.length) return { checked: false, hits: [] };
+  const hits: { role: string; words: string[] }[] = [];
+  for (const l of layers as unknown as TextLayer[]) {
+    if (l.kind !== 'text' || l.visible === false || l.role === 'decor' || !l.text?.trim() || l.name === 'recurring') continue;
+    let block;
+    try { block = layoutText(l); } catch { continue; }
+    const role = l.name ?? 'text';
+    const words: string[] = [];
+    for (const line of block.lines) for (const w of line.words) {
+      const box = { x: l.x + w.x, y: l.y + line.y + block.lineStep * 0.12, w: w.width, h: block.lineStep * 0.8 };
+      for (const p of photos) {
+        if (p.over.has(role)) continue;
+        const c = cut(box, p.box);
+        if (c && c.w >= 8 && c.h >= box.h * 0.5) { words.push(String((w as { text?: string }).text ?? '').trim()); break; }
+      }
+    }
+    if (words.length) hits.push({ role, words });
+  }
+  return { checked: true, hits };
+}
+/** Round BR: the text-on-photo check as a slide check (null when it cannot run on the slide). */
+export function textOnPhotoCheck(layers: Layer[], svg: string): { pass: boolean; reason: string } | null {
+  const r = textOnPhoto(layers, svg);
+  if (!r.checked) return null;
+  return r.hits.length
+    ? { pass: false, reason: `Some words run onto a photo where the layout keeps the photo clear: ${r.hits.map((h) => `${plainRole(h.role)} ("${h.words.slice(0, 6).join(' ')}")`).join('; ')}.` }
+    : { pass: true, reason: 'No words run onto a photo where the layout keeps the photo clear.' };
 }
 
 // ----- Round AY: plates centred on the text's ink -----

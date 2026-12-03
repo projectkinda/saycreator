@@ -391,13 +391,15 @@ function fillerFor(pack: StylePack, key: keyof StylePack['designs'], slide: Reco
 
 const SIDE = 48;
 const BOTTOM_LIMIT = 1350 - SIDE;
+/** Round BR: the room fitSlots keeps between a slot it widens or lengthens and a picture. */
+const PICTURE_AIR = 32;
 /**
  * The fit check and the type scale, in four steps. 1) Floors: the main headline is raised to 110 px (cover, statement, cta-button, split-text; at most 150) or 72 px (other
  * slides), body text to 40 px and checklist rows to 44 px, and those are their smallest sizes. 2) A slot whose words do not fit at its floor is widened to the margins, then made
  * taller (more lines) without running into the text under it. 3) Only if it still overflows, its smallest size comes down (never under 32 px). 4) What still does not fit is a
  * problem (the slide is asked for again once).
  */
-export function fitSlots(pack: StylePack, key: keyof StylePack['designs'], slide: Record<string, unknown>, handle: string, layout: string | null = null): { pack: StylePack; problems: string[]; shrunk: string[]; notes: string[] } {
+export function fitSlots(pack: StylePack, key: keyof StylePack['designs'], slide: Record<string, unknown>, handle: string, layout: string | null = null, /** Round BR: the slide's picture boxes (the layout library passes them; the Designed route passes none and nothing changes). A slot is never widened or lengthened onto a picture it does not already touch: it stops 32 px short. */ pictures: { x: number; y: number; w: number; h: number }[] = []): { pack: StylePack; problems: string[]; shrunk: string[]; notes: string[] } {
   const layers = pack.designs[key];
   const fill = layers ? fillerFor(pack, key, slide, handle) : null;
   if (!layers || !fill) return { pack, problems: [], shrunk: [], notes: [] };
@@ -446,12 +448,30 @@ export function fitSlots(pack: StylePack, key: keyof StylePack['designs'], slide
         const l = cur.find((x) => x.id === id);
         if (!l || l.kind !== 'text') continue;
         const centred = (l as TextLayer).style.align === 'center' || (l as TextLayer).style.align === 'right';
-        const nx = centred ? SIDE : Math.max(SIDE, l.x);
-        const nw = centred ? 1080 - 2 * SIDE : 1080 - SIDE - nx;
+        let nx = centred ? SIDE : Math.max(SIDE, l.x);
+        let nw = centred ? 1080 - 2 * SIDE : 1080 - SIDE - nx;
+        // Round BR: the pictures this slot does not touch (a slot planned on a photo keeps its old reach) stop the widening 32 px short, on either side
+        const clear = pictures.filter((q) => !(q.x < l.x + l.width && q.x + q.w > l.x && q.y < l.y + l.height && q.y + q.h > l.y));
+        for (const q of clear) {
+          if (!(q.y < l.y + l.height && q.y + q.h > l.y)) continue;
+          if (q.x >= l.x + l.width) nw = Math.min(nw, q.x - PICTURE_AIR - nx);
+          else if (q.x + q.w <= l.x) { const right = nx + nw; nx = Math.max(nx, q.x + q.w + PICTURE_AIR); nw = right - nx; }
+        }
+        if (nx > l.x || nx + nw < l.x + l.width) { nx = l.x; nw = l.width; }
         if (Math.abs(nw - l.width) > 1 || Math.abs(nx - l.x) > 1) patch(new Set([id]), (x) => ({ ...x, x: nx, width: nw }) as RLayer);
         else {
           const below = cur.filter((t) => t.kind === 'text' && t.id !== id && t.y > l.y + 10 && t.x < l.x + l.width && t.x + t.width > l.x).map((t) => t.y - 6);
-          const room = Math.min(BOTTOM_LIMIT, ...below) - l.y;
+          let room = Math.min(BOTTOM_LIMIT, ...below) - l.y;
+          // Round BR: a picture under the slot that it does not touch is a limit for the words, not for the box: the box keeps its old reach when the words drawn in it stay above the
+          // picture by 32 px (or by the gap the layout itself planned, when that is smaller); otherwise the box stops there
+          const picTop = Math.min(Infinity, ...clear.filter((q) => q.y >= l.y + l.height && q.x < l.x + l.width && q.x + q.w > l.x).map((q) => q.y - Math.min(PICTURE_AIR, q.y - (l.y + l.height))));
+          if (l.y + room > picTop) {
+            const probe = fill(cur.map((x) => (x.id === id ? ({ ...x, height: room } as RLayer) : x))).find((x) => x.id === id);
+            const b = probe && probe.kind === 'text' && probe.text ? layoutText(probe as TextLayer) : null;
+            const va = b ? (probe as TextLayer).style.valign : undefined;
+            const top = !b ? 0 : va === 'middle' ? (room - b.height) / 2 : va === 'bottom' ? room - b.height : 0;
+            if (!b || !b.fits || l.y + top + b.height > picTop) room = Math.min(room, picTop - l.y);
+          }
           if (room <= l.height + 1) {
             ids.delete(id);
             continue;

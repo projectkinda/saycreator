@@ -92,6 +92,9 @@ export interface TextOpts {
   max?: number;
   /** A big figure with a tight line height: the box is as tall as the engine's floor (1.2 x the size) and the digits sit at its BOTTOM, so the caption under it is close to the digits. */
   figure?: boolean;
+  /** Round BR: the highlighted phrases the drawing sets in this text (accentMeasureOf): the text is also measured the way the drawing lays it out (each phrase kept whole, a marker bar's
+   * padding), and the slot takes the larger line count, so a highlight that adds a line does not push the words past their slot (the fit step would then widen or lengthen it). */
+  acc?: { phrases: string[]; marker: boolean; within?: (string | undefined)[] };
 }
 
 const r = (n: number) => Math.round(n * 10) / 10;
@@ -168,13 +171,18 @@ export class Draw {
     const min = o.min ?? 32;
     // the type scale: up to the text's own largest size, never below the size the layout asked for
     let size = Math.max(o.size, Math.min(o.max ?? ROLE_MAX[role] ?? 150, Math.round(o.size * K)));
+    // Round BR: with a highlight (o.acc), the line count is the larger of the plain wrap and the wrap the drawing makes with the highlight
+    const linesAt = (q: { n: number; size: number }) => (o.acc ? Math.max(q.n, lineTexts(text, font, weight, q.size, w, lh, o.acc).length) : q.n);
     let m = measureRaw(text, font, weight, size, w, lh, min);
-    while (o.fit !== false && m.n > maxLines && size - 4 >= min) {
+    let n = linesAt(m);
+    while (o.fit !== false && n > maxLines && size - 4 >= min) {
       size -= 4;
       m = measureRaw(text, font, weight, size, w, lh, min);
+      n = linesAt(m);
     }
     // a word too wide at this size made the engine's fit smaller: the slot is planned at the size the drawing really has
     if (m.size < size) size = m.size;
+    if (n > m.n) m = { ...m, h: (m.h / m.n) * n, n };
     const y = o.at ?? this.y;
     // Display text (96 px and up) takes the display accent, smaller text the small-text accent
     const fill0 = o.fill ?? '$text';

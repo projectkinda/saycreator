@@ -23,7 +23,7 @@ import { pictureStamp } from './photoLibrary';
 import { cleanScript } from './clean';
 import { deckFallbackPack, recurringFor, recurringLayers, recurringMarkup } from './designed';
 import { faithfulChecks, UNCHECKED } from '../reference/faithfulChecks';
-import { hasTextOverPicture, measurePhotoContrast, photoContrastSentence } from './photoContrast';
+import { hasTextOverPicture, measurePhotoContrast, photoContrastCheck, photoContrastSentence, textOnPhotoCheck } from './photoContrast';
 import type { Layer } from '../image-engine/types';
 import { activeStyle } from '../reference/active';
 
@@ -228,6 +228,12 @@ class Renderer {
     const over = hasTextOverPicture({ layers: fa.layers as never, svg: fa.svg });
     const measured = over ? await measurePhotoContrast({ layers: fa.layers as never, svg: fa.svg }).catch(() => null) : null;
     const warnings = measured?.roles.length ? [`Faithful drawing: these checks cannot run on it. ${UNCHECKED.slice(1).join(' ')}`, photoContrastSentence(measured)] : [`Faithful drawing: these checks cannot run on it. ${UNCHECKED.join(' ')}`];
+    // Round BR: two checks of their own for the pictures (they count in the failed checks, not only as a warning): words on a photo that stay under their contrast threshold, and words
+    // that run onto a photo where the layout keeps the photo clear (read from the drawn geometry and the plan list the drawing carries, so every layout gets it)
+    const pc = photoContrastCheck(measured);
+    if (pc) lint.push({ id: 'photo-contrast', label: 'Words on the photo read', pass: pc.pass, reason: pc.reason });
+    const tp = textOnPhotoCheck(fa.layers as never, fa.svg);
+    if (tp) lint.push({ id: 'text-on-photo', label: 'Words stay off the photos', pass: tp.pass, reason: tp.reason });
     return { png, lint, warnings, repairs: [], ms: performance.now() - t0 };
   }
 

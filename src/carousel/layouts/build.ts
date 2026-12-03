@@ -336,7 +336,8 @@ export async function buildSlide(layoutId: string, variant: 0 | 1, fields0: Fiel
   if (plan.refuse) problems.push(plan.refuse);
   if (!partitioned && cut !== 'plain' && plan.span > g.field.y1 - g.field.y0 + 6) problems.push(`the content is ${Math.round(plan.span)} px tall and the free field above the ${cut} plane is ${Math.round(g.field.y1 - g.field.y0)} px.`);
   // The existing fit, balance, collision and final checks, in the order the Designed mode runs them.
-  const fitted = fitSlots(clampSlots(pack, key), key, slide, o.handle, plan.fitAs);
+  // Round BR: the plan's pictures (their bleed where they bleed) are limits for the fit step: a slot is never widened or lengthened onto one it was not planned on
+  const fitted = fitSlots(clampSlots(pack, key), key, slide, o.handle, plan.fitAs, (plan.images ?? []).map((q) => (q.bleed ? { ...q.bleed } : { x: q.x, y: q.y, w: q.w, h: q.h })));
   problems.push(...fitted.problems);
   notes.push(...fitted.notes);
   pack = fitted.pack;
@@ -492,7 +493,10 @@ export async function buildSlide(layoutId: string, variant: 0 | 1, fields0: Fiel
       // Round E, U: a photo shown whole is feathered into its dissolve: a mask (the picture's rectangle moved in, blurred; dissolve.featherMask) fades its edge instead of cutting a hard line. The picture is not moved or resized.
       const feather = !!(w0 && w0.photo && w0.sharp === undefined);
       const maskDef = feather ? featherMask(id, p, w0!.rect, !!p.bleed) : '';
-      return `<clipPath id="${id}">${w0 ? `<rect x="${w0.rect.x}" y="${w0.rect.y}" width="${w0.rect.w}" height="${w0.rect.h}"${w0.sharp !== undefined ? ` rx="${w0.sharp}"` : ''}/>` : clip}</clipPath>${maskDef}${panel}<image href="${p.src.replace(/&/g, '&amp;')}" ${box} ${feather ? `mask="url(#${id}m)"` : `clip-path="url(#${id})"`}/>`;
+      // Round BR: the text roles the layout PLANNED on this picture (a planned slot crosses the picture's area), read from the plan's own geometry: the finished drawing's text-on-photo check
+      // (textOnPhoto, photoContrast.ts) accepts words on the picture only for these roles, so a slot the fit step pushed onto a photo fails it in any layout, a new one too
+      const over = [...new Set(plan.slots.filter((q) => Math.min(q.x + q.w, p.x + p.w) - Math.max(q.x, p.x) > 4 && Math.min(q.y + q.h, p.y + p.h) - Math.max(q.y, p.y) > 4).map((q) => q.role))].sort();
+      return `<clipPath id="${id}">${w0 ? `<rect x="${w0.rect.x}" y="${w0.rect.y}" width="${w0.rect.w}" height="${w0.rect.h}"${w0.sharp !== undefined ? ` rx="${w0.sharp}"` : ''}/>` : clip}</clipPath>${maskDef}${panel}<image href="${p.src.replace(/&/g, '&amp;')}" ${box} ${feather ? `mask="url(#${id}m)"` : `clip-path="url(#${id})"`} data-text-over="${over.join(' ')}"/>`;
     }).join('');
     const indexed = pics.map((p, i) => ({ p, i }));
     // Round AX: on a style with an inset card (a rounded card of the ground colour on a page of another colour), the card is the slide: every picture is clipped to the card's shape, so
