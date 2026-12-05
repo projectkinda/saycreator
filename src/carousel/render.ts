@@ -24,6 +24,7 @@ import { cleanScript } from './clean';
 import { deckFallbackPack, recurringFor, recurringLayers, recurringMarkup } from './designed';
 import { faithfulChecks, UNCHECKED } from '../reference/faithfulChecks';
 import { hasTextOverPicture, measurePhotoContrast, photoContrastCheck, photoContrastSentence, textOnPhotoCheck } from './photoContrast';
+import { centredInBoxCheck } from './layouts/centreBox';
 import type { Layer } from '../image-engine/types';
 import { activeStyle } from '../reference/active';
 
@@ -234,6 +235,9 @@ class Renderer {
     if (pc) lint.push({ id: 'photo-contrast', label: 'Words on the photo read', pass: pc.pass, reason: pc.reason });
     const tp = textOnPhotoCheck(fa.layers as never, fa.svg);
     if (tp) lint.push({ id: 'text-on-photo', label: 'Words stay off the photos', pass: tp.pass, reason: tp.reason });
+    // Round BS: the words a layout means to sit in the middle of a box (the boxes the drawing carries: data-centre-in) are measured on their ink; a layout that declares no box is not checked
+    const cb = centredInBoxCheck(fa.svg);
+    if (cb) lint.push({ id: 'centred-in-box', label: 'Text is centred in its box', pass: cb.pass, reason: cb.reason });
     return { png, lint, warnings, repairs: [], ms: performance.now() - t0 };
   }
 

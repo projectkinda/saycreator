@@ -117,6 +117,7 @@ export const mk = (d: Draw, p: Pick<Plan, 'type' | 'fitAs' | 'slide'> & Partial<
   stepperPlane: d.hasB,
   k: d.k,
   ...(d.images.length ? { images: d.images } : {}),
+  ...(d.centres.length ? { centreIn: d.centres } : {}),
   ...p,
 });
 
@@ -869,6 +870,7 @@ const BASE_LIST: LayoutDef[] = [
         const plateH = v === 0 ? S(400) : Math.max(S(560), listH);
         const y0 = d.y;
         d.rect(d.x0, y0, plateW, plateH, '$accent', { rx: 40 });
+        d.centreIn(d.x0, y0 + S(24), plateW, plateH - S(24) - S(70)); // Round BS: the subject in the middle of the plate above its rule, both ways
         d.text('title', str(f, 'subject'), { x: d.x0 + pad, w: plateW - 2 * pad, size: 100, max: 150, weight: 800, font: 'h', fill: '$onAccent', align: 'center', lines: 3, min: 72, at: y0 + S(24), boxH: plateH - S(24) - S(70) });
         d.rect(d.x0 + plateW / 2 - 70, y0 + plateH - S(54), 140, 10, '$onAccent', { rx: 5 });
         let y = v === 0 ? y0 + plateH + S(56) : y0 + (plateH - listH) / 2;

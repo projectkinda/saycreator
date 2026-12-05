@@ -205,6 +205,8 @@ export interface Plan {
   stack?: { gap: number; y0: number; y1: number };
   /** A card sized to its headline: the headline height the plan assumed. When the REAL laid-out height differs (a marker bar's padding, a word too wide), the slide is planned again with the real one (Cx.titleH) so the card hugs the text. */
   hug?: number;
+  /** Round BS: the boxes whose words are meant to sit in their middle (Draw.centreIn). The drawing centres the words on their ink and the check centred-in-box measures them; none: neither. */
+  centreIn?: import('./centreBox').CentreBox[];
   photo?: { x: number; y: number; w: number; h: number };
   /** Round AR (photo-card): the card the words sit on, and where it is at the bottom and at the top (the other look), so the subject check can measure both sides. */
   card?: { x: number; y: number; w: number; h: number; bottomY: number; topY: number };

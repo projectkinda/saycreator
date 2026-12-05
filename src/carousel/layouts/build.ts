@@ -19,6 +19,7 @@ import { dissolveFill, featherMask } from './dissolve';
 import { fillChoice, fillSentence } from './fillSlide';
 import { artDevices } from './artDevices';
 import { centreButtons } from './buttons';
+import { centreTextInBoxes } from './centreBox';
 import { accentDevices, behindDevices, insetBoxOf, insetGround, overDevices, shapeBoxesOf, siteText, type Box, type DeviceCtx, type PlacedDevice } from './devices';
 import { CUT_RATIO, RAKE, coloursFor, geometry, type Geometry, type Roles } from './cuts';
 import { contrast, esc, setWeights } from './draw';
@@ -435,6 +436,14 @@ export async function buildSlide(layoutId: string, variant: 0 | 1, fields0: Fiel
   let done = r.faithful.replace(/<\/svg>\s*$/i, () => resolveSvgTokens(recurringMarkup(rec, pack), palette) + (o.avatarUrl && st.devices.profileHeader ? avatarMarkup(o.avatarUrl) : '') + '</svg>');
   // the pill buttons: the label centred on its capitals, the arrow centred, equal padding at both ends (layouts/buttons.ts)
   done = centreButtons(done, layoutId);
+  // Round BS: the words a layout means to sit in the middle of a box (Plan.centreIn: a card, a plate, a panel, a pill) are centred on their INK, as one group, after the engine has set them
+  // (it may set a headline smaller or on fewer lines than the layout planned, which left the group high in its card). Their layers move with them; the boxes are written on the drawing for
+  // the check centred-in-box. A layout that declares no box is left as it was.
+  if (plan.centreIn?.length) {
+    const c = centreTextInBoxes(done, r.layers as unknown as { kind: string; name?: string; x: number; y: number; width: number; height: number }[], plan.centreIn);
+    done = c.svg;
+    r.layers = c.layers as unknown as typeof r.layers;
+  }
   if (plan.bleedLeft) {
     // The giant numeral bleeds off the left edge: drawn further left (the checks still see it inside the margin).
     const doc = new DOMParser().parseFromString(done, 'image/svg+xml');
@@ -542,6 +551,13 @@ export async function buildSlide(layoutId: string, variant: 0 | 1, fields0: Fiel
     placed = [...bd.placed, ...ad.placed, ...od.placed, ...art.placed];
     notes.push(...bd.notes, ...ad.notes, ...od.notes, ...art.notes);
     if (ig.applied) placed.push({ id: 'inset-card', kind: 'decor', box: { x: deco.insetCard!.margin, y: deco.insetCard!.margin, w: 1080 - 2 * deco.insetCard!.margin, h: 1350 - 2 * deco.insetCard!.margin } });
+  }
+  // Round BS: once more after the accent devices, which may set the accent words in another face (style-5's italic: the line gets shorter but keeps its left end); a group that is
+  // already centred does not move
+  if (plan.centreIn?.length && st.deco) {
+    const c = centreTextInBoxes(done, r.layers as unknown as { kind: string; name?: string; x: number; y: number; width: number; height: number }[], plan.centreIn);
+    done = c.svg;
+    r.layers = c.layers as unknown as typeof r.layers;
   }
   // A plane that holds no text and no shape (this layout does not carry content on a plane, or the content did not reach it) is an empty coloured band: the slide is drawn plain instead.
   if (cut !== 'plain') {

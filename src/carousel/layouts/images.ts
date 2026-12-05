@@ -517,6 +517,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
           const bh = room(d, heightOf(d, below) + 48, 360, 800);
           const y0 = d.y;
           d.rect(d.x0, y0, d.w, bh, '$accent', { rx: rad(st) });
+          d.centreIn(d.x0, y0, d.w, bh, 'vertical'); // Round BS: the title in the middle of the card, up and down (set flush left)
           d.text('title', str(f, 'headline'), { x: d.x0 + CARD_PAD, w: d.w - 2 * CARD_PAD, size: 112, max: 150, weight: 800, font: 'h', fill: '$onAccent', lines: 3, min: 72, lh: 1.05, at: y0 + CARD_PAD, boxH: bh - 2 * CARD_PAD });
           d.y = y0 + bh;
         }
@@ -692,6 +693,9 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
         // Round AH: the caption panel below the photo runs on to the slide's bottom edge (under the page chrome), so the band and the strip under it are one colour (the card colour); a strip of
         // ground under a card-coloured band read as a stray grey band on a light ground (dark-quiet). The text keeps its place; the panel above the photo is as before
         d.rect(0, panelY, SLIDE_W, v === 0 ? SLIDE_H - panelY : panelH, '$surface', { rx: 0 });
+        // Round BS: the caption in the middle of the panel's text room, up and down (set flush left): below the photo the room starts 24 px down and leaves 48 px for the page counter;
+        // above it, 40 px down and 24 px clear of the photo, as the text was always placed
+        d.centreIn(0, v === 0 ? panelY + 24 : panelY + 40, SLIDE_W, v === 0 ? panelH - room : panelH - room, 'vertical');
         d.y = v === 0 ? panelY + 24 + Math.max(0, Math.round((panelH - room - th) / 2)) : panelY + 40 + Math.max(0, Math.round((panelH - room - th) / 2));
         texts(d);
       });
@@ -1075,6 +1079,7 @@ export const PHOTO_CARD_LAYOUTS: LayoutDef[] = [
         inner = { y0: y + pad.top, y1: y + h - pad.bottom };
         // the card in the card colour: the words sit on it, never on the photo
         d.rect(CARD_SIDE, y, SLIDE_W - 2 * CARD_SIDE, h, '$surface', { rx: rad(st) });
+        d.centreIn(CARD_SIDE, inner.y0, SLIDE_W - 2 * CARD_SIDE, inner.y1 - inner.y0, 'vertical'); // Round BS: the words in the middle of the card's padded inside (a hard shadow makes the top padding deeper)
         d.y = inner.y0;
         texts(d);
       });

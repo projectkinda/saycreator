@@ -173,6 +173,7 @@ export const MORE_LAYOUTS: LayoutDef[] = [
       const d = place(st, cx, 'center', (d) => {
         const y0 = d.y;
         d.rect(d.x0, y0, d.w, ph, v === 1 ? '$accent' : '$surface', { rx: 56 });
+        d.centreIn(d.x0, y0, d.w, ph); // Round BS: the kicker, headline and caption sit in the middle of the card, both ways
         let yy = y0 + (ph - blockH - slack) / 2;
         const x = d.x0 + padX;
         if (kick) { d.text('kicker', kick, { x, w, size: 48, max: 48, weight: 600, fill: inkM, align: 'center', lines: 1, min: 48, at: yy }); yy += kH; }
@@ -210,6 +211,7 @@ export const MORE_LAYOUTS: LayoutDef[] = [
         const pw = Math.min(d.w, Math.max(Math.round(measureWidth(cap, st.fonts.headline, hw(st, 700), fs) + 2 * CARD_PAD + 28), 380));
         const px = al === 'center' ? d.cx - pw / 2 : d.x0;
         d.rect(px, d.y, pw, ph, '$text', { rx: ph / 2 });
+        d.centreIn(px, d.y, pw, ph); // Round BS: the pill's words in its middle
         d.text('body', cap, { x: px + CARD_PAD, w: pw - 2 * CARD_PAD, size: 48, max: 56, weight: 700, font: 'h', fill: '$bg', align: 'center', lines: 1, min: 44, at: d.y + CARD_PAD, boxH: th });
         d.y += ph;
       });
@@ -410,6 +412,7 @@ export const MORE_LAYOUTS: LayoutDef[] = [
           const slots = [0.0, 0.28, 0.56, 0.18, 0.42];
           const px = v === 1 ? d.cx - pw / 2 : d.x0 + Math.max(0, Math.min(d.w - pw - 12, (d.w - pw) * slots[i % slots.length]));
           d.rect(px, d.y, pw, h, '$surface', { rx: h / 2 });
+          d.centreIn(px, d.y, pw, h); // Round BS: each pill's words in its middle
           d.text('body', it, { x: px + CARD_PAD, w: pw - 2 * CARD_PAD, size: 46, max: 56, weight: 600, align: 'center', lines: 1, min: 44, at: d.y + CARD_PAD, boxH: th, gap: 0 });
           d.y += h;
           d.gap(i < items.length - 1 ? 22 : 0);
@@ -443,6 +446,7 @@ export const MORE_LAYOUTS: LayoutDef[] = [
         const ch = Math.max(m.h + 2 * pad, S(260));
         const y0 = d.y;
         d.rect(d.x0, y0, d.w, ch, v === 1 ? '$accent' : '$surface', { rx: 44 });
+        d.centreIn(d.x0, y0, d.w, ch, 'vertical'); // Round BS: the card's words in its middle, up and down (set flush left)
         d.text('body', card, { x: d.x0 + pad, w, size: 52, max: 64, fill: ink, lines: 7, min: 44, lh: 1.3, at: y0, boxH: ch });
         d.y = y0 + ch;
         if (para) {

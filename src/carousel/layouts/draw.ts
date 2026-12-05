@@ -6,6 +6,7 @@ import { contrastRgb, parseColor } from '../../image-engine/lint/color';
 import type { FontFamily, TextLayer } from '../../image-engine/types';
 import type { Cx, LayoutStyle, PlanImage, Slot } from './types';
 import { accentWithinAt } from '../../reference/accentWithin';
+import type { CentreBox } from './centreBox';
 
 export const SIDE = 48;
 /** Content width: the engine never lets a text box reach past 95% of the slide (x 1026), so everything ends there. */
@@ -125,6 +126,8 @@ export class Draw {
   gapScale = 1;
   /** The type scale this drawing was planned at. */
   k = 1;
+  /** Round BS: the boxes (a card, a plate, a panel, a pill) whose words are meant to sit in their middle (see centreIn). */
+  centres: CentreBox[] = [];
   constructor(public st: LayoutStyle, public field: { x0: number; w: number; y0: number; y1: number } = { x0: SIDE, w: WIDTH, y0: TOP, y1: BOTTOM }, public cxo?: Cx) {}
   get x0() { return this.field.x0; }
   get w() { return this.field.w; }
@@ -206,6 +209,10 @@ export class Draw {
   shape(markup: string, box?: { y0: number; y1: number }) {
     (this.onPlane ? this.planeShapes : this.shapes).push(markup);
     if (box) this.track(box.y0, box.y1);
+  }
+  /** Round BS: the words drawn inside this box are meant to sit in its middle (both ways, or only up and down for words set flush left). The drawing centres them on their ink and checks it. */
+  centreIn(x: number, y: number, w: number, h: number, axes: CentreBox['axes'] = 'both') {
+    this.centres.push({ x, y, w, h, axes });
   }
   rect(x: number, y: number, w: number, h: number, fill: string, o: { rx?: number; stroke?: string; sw?: number; opacity?: number; noShadow?: boolean } = {}) {
     // device: cards and pills get a solid offset shadow and a thin outline (reference/deco.ts hardShadow)

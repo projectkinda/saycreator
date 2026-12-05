@@ -449,6 +449,7 @@ const LINT_PLAIN: Record<string, string> = {
   orphan: 'a single word sits alone on a line',
   'photo-contrast': 'some words on the photo are hard to read',
   'text-on-photo': 'some words run onto a photo',
+  'centred-in-box': 'some words are not centred in their box',
 };
 
 export default function CarouselPage() {

@@ -143,6 +143,7 @@ export const COVER_LAYOUTS: LayoutDef[] = [
         const gy = d.fy0 + Math.max(0, Math.round((fh - group) / 2));
         const by = v === 0 ? gy : gy + (cb ? cb + 36 : 0);
         d.rect(d.x0, by, d.w, bh, '$surface', { rx: 48 });
+        d.centreIn(d.x0, by, d.w, bh, 'vertical'); // Round BS: the kicker and headline in the middle of the block, up and down (set flush left beside its bar)
         d.rect(d.x0 + 28, by + 56, 14, bh - 112, '$accent', { rx: 7 });
         const block = kH + zh;
         let yy = by + Math.round((bh - block) / 2);
@@ -180,6 +181,7 @@ export const COVER_LAYOUTS: LayoutDef[] = [
         // the hard shadow behind the sticker: two strips (right and bottom), so no text sits over the accent colour
         d.path(`M ${x0 + cw + 12} ${y0 + 64} L ${x0 + cw + 12} ${y0 + ph + 12} L ${x0 + 64} ${y0 + ph + 12}`, { stroke: '$accent', sw: 26, cap: true, y0: y0 + 64, y1: y0 + ph + 26 });
         d.rect(x0, y0, cw, ph, '$surface', { rx: 48, stroke: '$text', sw: 6, noShadow: true });
+        d.centreIn(x0, y0, cw, ph, 'vertical'); // Round BS: the sticker's words in its middle, up and down (set flush left)
         let yy = y0 + pad;
         const x = x0 + pad;
         if (kick) { d.text('kicker', kick, { x, w, size: 48, max: 48, weight: 600, fill: '$muted', align: 'left', lines: 1, min: 48, at: yy }); yy += kH; }

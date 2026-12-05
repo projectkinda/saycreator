@@ -31,7 +31,7 @@ export const CAROUSEL_LIMITS = {
 /** The slide types the words check applies to. Cover, stat, quote and closing slides are short by design. */
 export const WORDS_CHECKED_TYPES = ['content', 'step', 'checklist', 'beforeafter'];
 
-export type CarouselLintId = 'fit' | 'size' | 'contrast' | 'orphan' | 'margins' | 'edges' | 'overlap' | 'related' | 'split' | 'words' | 'object' | 'photo-contrast' | 'text-on-photo';
+export type CarouselLintId = 'fit' | 'size' | 'contrast' | 'orphan' | 'margins' | 'edges' | 'overlap' | 'related' | 'split' | 'words' | 'object' | 'photo-contrast' | 'text-on-photo' | 'centred-in-box';
 
 export interface CarouselLintResult {
   id: CarouselLintId;
@@ -58,6 +58,7 @@ export const CAROUSEL_CHECK_LABELS: Record<CarouselLintId, string> = {
   object: 'Object stays off the words',
   'photo-contrast': 'Words on the photo read',
   'text-on-photo': 'Words stay off the photos',
+  'centred-in-box': 'Text is centred in its box',
 };
 
 export interface Box {
