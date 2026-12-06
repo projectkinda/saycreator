@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests/tsconfig.json",
     "test:image": "playwright test -c tests/image-engine/playwright.config.ts",
+    "test:quick": "playwright test -c tests/image-engine/playwright.config.ts tests/image-engine/round-am-fit.spec.ts tests/image-engine/text-fits.spec.ts tests/image-engine/round-ay-pill-centre.spec.ts tests/image-engine/round-br-photo-text.spec.ts tests/image-engine/round-bs-centred.spec.ts tests/image-engine/round-bt-most-slides.spec.ts tests/image-engine/round-bi-contrast-stress.spec.ts tests/image-engine/round-bn-honest-checks.spec.ts tests/image-engine/round-t-contrast.spec.ts tests/image-engine/round-ag-side.spec.ts tests/image-engine/round-af-slot-fill.spec.ts tests/image-engine/picture-layouts-2.spec.ts tests/image-engine/designed-checks.spec.ts tests/image-engine/round-bk-certify.spec.ts tests/image-engine/round-u-fill.spec.ts tests/image-engine/case-exceptions.spec.ts tests/image-engine/round-ad-sharp.spec.ts tests/image-engine/round-u-dissolve.spec.ts tests/image-engine/round-al-previews.spec.ts tests/image-engine/round-al-reach.spec.ts tests/image-engine/style-previews.spec.ts",
     "fetch:models": "node scripts/fetch-models.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
     "style:read": "node scripts/style-read.mjs",
