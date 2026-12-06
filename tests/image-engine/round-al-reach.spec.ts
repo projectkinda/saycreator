@@ -44,13 +44,15 @@ test('AL6 the picker\'s list: a numbered item reaches the layouts without a numb
   expect(r.prose.picker, 'a prose slide without a headline is unchanged').toEqual(r.prose.deck);
 });
 
-const TEXT = "5 small habits that make your photos look less like everyone else's.\n\n1. Shoot at golden hour. Sunrise and the hour before sunset do more than any filter.\n2. Look for reflections. Puddles, windows and wet streets give you a second picture for free.\n3. Get low or get high. Eye level is what everyone else does.\n4. Leave empty space. A small subject in a big scene feels like a story.\n5. Pick one detail. A single leaf on a table can beat a whole landscape.\n\nSave this for your next shoot, and tell me which one you'll try first.";
+const TEXT = "5 small habits that make your photos look less like everyone else's.\n\n1. Shoot at golden hour. Sunrise and the hour before sunset do more than any filter.\n2. Look for reflections. Puddles, windows and wet streets give you a second picture for free.\n3. Get low or get high. Eye level is what everyone else does.\n4. Leave empty space. A small subject in a big scene feels like a story.\n5. Pick one detail. A single leaf on a table can beat a whole landscape.\n\nKeep these for your next shoot. Save this. Pick one. Tell me which one you'll try first.";
 const S = (layout: string, fields: Record<string, string>) => ({ layout, fields, accents: [] as string[] });
+// Round BV (approved fixture change): the closing's buttons no longer only repeat the start of its headline or line ("Save this" under "Save this for your next shoot", "Tell me" over
+// "Tell me which one ..."): Round AT item 5 takes such a button away on purpose, and this test is about the picker's two-buttons-to-one move, which needs the two-button closing.
 const WRITER = JSON.stringify({ title: '5 small habits', slides: [
   S('statement', { headline: '5 small habits for your photos', caption: "Look less like everyone else's." }),
   S('listicle-numeral', { numeral: '1', title: 'Shoot at golden hour', body: 'Sunrise and the hour before sunset do more than any filter.' }),
   S('split-text', { headline: 'Look for reflections', paragraph: 'Puddles, windows and wet streets give you a second picture for free.' }),
-  S('cta-pair', { headline: 'Save this for your next shoot', button1: 'Save this', button2: 'Tell me', line2: "Tell me which one you'll try first." }),
+  S('cta-pair', { headline: 'Keep these for your next shoot', button1: 'Save this', button2: 'Tell me', line2: "Pick one. Tell me which one you'll try first." }),
 ] });
 
 test('AL7 in the app: the numbered item offers more purposes (only those that keep every word) and becomes Headline and paragraph with "1." on the slide; the closing offers one button under "More like this"; one fake writer call', async ({ page }) => {
