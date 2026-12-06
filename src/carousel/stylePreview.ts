@@ -38,7 +38,8 @@ const CARD_PICKS: Record<string, [CardPick, CardPick]> = {
   'style-2': [P('numbered-list'), P('listicle-numeral')],
   'style-3': [P('bullet-list'), P('numbered-list')],
   'style-4': [P('bullet-list'), P('step-numeral')],
-  'style-5': [P('split-text'), P('headline-card')],
+  // Round BV: style 5 is a dark style (its green cover), so its headline card is drawn on the green, as the cover is
+  'style-5': [P('split-text'), P('headline-card', 'full')],
   'style-6': [P('numbered-list'), P('comparison')],
   'style-7': [P('pill-stagger'), P('headline-card')],
   'style-8': [P('big-stat'), P('quote')],
