@@ -8,7 +8,7 @@
 // opacity of 0.5 or more, larger than 120 px², and not a ground (under 40% of the slide). It is measured on the drawn PIXELS: the slide is rendered at 540 px twice, as drawn and
 // with its accent elements taken out; the element's footprint is where the two differ inside its box, its colour the median of the drawn pixels there and what is behind it the
 // median of the same pixels without it. An element with no footprint is invisible (its own colour under it, 1:1) or covered by something drawn over it (not measured). It needs 3:1
-// (a non-text part). Text drawn on a FILLED one (an SVG text or tspan whose box centre is inside the element's box and that is drawn after it) needs 4.5:1 against its colour.
+// (a non-text part); Round BW: a fill (or a stroke over 12 px) also passes when its colour shows on what is behind it (accentVisible, the hybrid brand-colour rule); a thin stroke needs 3:1. Text drawn on a FILLED one (an SVG text or tspan whose box centre is inside the element's box and that is drawn after it) needs 4.5:1 against its colour.
 // (Two accent elements on top of each other are both read against what is under both.)
 (() => {
   const STAND = (w, h) => { const W = Math.round(400 * (w >= h ? 1 : w / h)), H = Math.round(400 * (h >= w ? 1 : h / w)); return 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#C9D1DB"/><circle cx="${W * 0.7}" cy="${H * 0.3}" r="${Math.min(W, H) * 0.18}" fill="#9AA6B4"/></svg>`); };
@@ -25,7 +25,7 @@
     M = {
       DL: await import('/src/carousel/designLibrary.ts'), PR: await import('/src/carousel/presets.ts'), LY: await import('/src/carousel/layouts/index.ts'),
       IM: await import('/src/carousel/layouts/images.ts'), FC: await import('/src/reference/faithfulChecks.ts'), FA: await import('/src/reference/faithful.ts'),
-      PC: await import('/src/carousel/photoContrast.ts'), PK: await import('/src/reference/pack.ts'),
+      PC: await import('/src/carousel/photoContrast.ts'), PK: await import('/src/reference/pack.ts'), CV: await import('/src/carousel/colourVisibility.ts'),
     };
     const fonts = await import('/src/image-engine/fonts.ts'); await fonts.loadFonts();
     return M;
@@ -140,7 +140,11 @@
       // (and only when this element is the topmost filled shape right under the text's centre: text on a card drawn over an accent shadow sits on the card)
       const onIt = it.which !== 'fill' ? [] : texts.filter((t) => t.under === it.el && t.b.w < it.b.w + 4);
       const kind = it.which === 'stroke' ? (tag === 'circle' || (ar > 0.8 && ar < 1.25 && it.b.w < 120) ? 'dot ring' : tag === 'line' || it.b.h <= 12 || it.b.w <= 12 ? 'rule' : 'outline') : tag === 'circle' || tag === 'ellipse' || (ar > 0.8 && ar < 1.25 && it.b.w < 120) ? 'dot' : it.b.h <= 16 || it.b.w <= 16 ? 'bar' : onIt.length && it.b.h >= 90 && ar > 2.2 ? 'button' : onIt.length ? 'marker/chip' : 'shape';
-      out.push({ kind, el: tag, box: [Math.round(it.b.x), Math.round(it.b.y), Math.round(it.b.w), Math.round(it.b.h)], colour: eHex, behind: toHex(...behind), footprint: on.length, ratio: r, need: 3, pass: r >= 3, text: onIt.map((t) => { const tr = ratio(lum(t.hex), lumRgb(...e)); return { s: t.s, ink: t.hex, ratio: tr, pass: tr >= 4.5 }; }) });
+      // Round BW (the hybrid rule, approved): a FILL (or a stroke wider than 12 px, drawn as a band) passes at 3:1 or when its colour shows on what is behind it (Round J's rule: accentVisible);
+      // a thin stroke (an outline, ring or rule of 12 px or less) still needs 3:1
+      const band = it.which === 'fill' || Number(it.el.getAttribute('stroke-width') || 0) > 12;
+      const shows = band && M.CV.accentVisible(eHex, toHex(...behind));
+      out.push({ kind, el: tag, box: [Math.round(it.b.x), Math.round(it.b.y), Math.round(it.b.w), Math.round(it.b.h)], colour: eHex, behind: toHex(...behind), footprint: on.length, ratio: r, need: 3, shows, pass: r >= 3 || shows, text: onIt.map((t) => { const tr = ratio(lum(t.hex), lumRgb(...e)); return { s: t.s, ink: t.hex, ratio: tr, pass: tr >= 4.5 }; }) });
     }
     return out;
   };
