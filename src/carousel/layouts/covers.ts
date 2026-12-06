@@ -4,7 +4,7 @@
 // is the page number "01" of cover-index, which is the page chrome.
 import { measureWidth } from '../../image-engine/draw/text';
 import { lineTexts, measure, nearestWeight } from './draw';
-import { kickerOf, mk, place, str, withAccent } from './library';
+import { kickerOf, mk, place, str, withAccent } from './kit';
 import type { LayoutDef, LayoutStyle } from './types';
 
 const hw = (st: LayoutStyle) => nearestWeight(st.fonts.headline, 800);

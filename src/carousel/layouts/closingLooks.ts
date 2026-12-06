@@ -14,7 +14,8 @@
 //  - Always the layout's own look: a kicker; a highlight outside the first sentence (the "line" look); a slide with a cut (a plane) or statement density; a pinned layout or variant.
 import { measureWidth } from '../../image-engine/draw/text';
 import { arrow, measure, nearestWeight } from './draw';
-import { layoutDef, mk, place, str, withAccent } from './library';
+import { mk, place, str, withAccent } from './kit';
+import { layoutDef } from './registry';
 import { sentences } from './proseLead';
 import type { Cx, Fields, LayoutStyle, Plan } from './types';
 

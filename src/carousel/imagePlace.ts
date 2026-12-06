@@ -2,7 +2,7 @@
 // each slot takes the unused picture that fits it best (the orientation its slot accepts, then the nearest shape, then the order the pictures were added); a picture is used at most once in
 // the deck; a layout that cannot get enough fitting pictures is left with no picture field, so the slide is drawn in the layout's text-only form (never an empty box).
 // A picture is stored as a reference ("picture:<id>#w=..&h=..&fx=..&fy=..&z=..": the natural size, the focus point and the zoom): the spec stays small, and the pictures themselves stay in the browser's storage.
-import './layouts/library'; // the registry loads first (images.ts and library.ts import each other)
+import './layouts/library'; // the layout table (registry.ts) is filled before anything here looks a layout up
 import { IMAGE_KEYS, TEXT_OVER_PICTURE, imageSlotsOf, imagesNeeded, isScreenshot, makeRef, parseRef, picAspect, picOrientation, shapeOfAspect, type PicInfo } from './layouts/images';
 import type { Fields } from './layouts';
 

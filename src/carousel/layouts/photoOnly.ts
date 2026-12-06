@@ -7,7 +7,7 @@
 // Which layout a group of photos gets is decided by measuring these cells (photoSlides.ts), never by a fixed list. They are not offered to the writer and are not in LAYOUT_IDS.
 import { PHOTO_CROP_BUDGET } from './pictureFit';
 import { imageOf, parseRef, zoneTopOf } from './images';
-import { mk, place } from './library';
+import { mk, place } from './kit';
 import type { LayoutDef, LayoutStyle } from './types';
 
 export const PHOTO_ONLY_IDS = ['photo-full', 'photo-pair', 'photo-quad'] as const;

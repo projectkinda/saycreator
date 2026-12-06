@@ -4,7 +4,8 @@
 import { measureWidth } from '../../image-engine/draw/text';
 import { star } from './devices';
 import { CARD_PAD, measure, nearestWeight, S, arrow, type Draw } from './draw';
-import { arr, kickerOf, layoutDef, mk, place, str, withAccent } from './library';
+import { arr, kickerOf, mk, place, str, withAccent } from './kit';
+import { layoutDef } from './registry';
 import { drawLong, fieldBottomOf, HEAD_SIZES, isLongProse, planLong, pullSize } from './proseLead';
 import { closingPlan } from './closingLooks';
 import type { Cx, LayoutDef, LayoutStyle } from './types';

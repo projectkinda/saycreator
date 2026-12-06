@@ -6,7 +6,8 @@ import { CARD_PAD, Draw, lineTexts, measure, nearestWeight, S, type TextOpts } f
 import { measureWidth } from '../../image-engine/draw/text';
 import { chromeFor } from './chrome';
 import { chromeBoxes } from './chromeAvoid';
-import { accentMeasureOf, arr, layoutDef, mk, place, str, withAccent } from './library';
+import { accentMeasureOf, arr, mk, place, str, withAccent } from './kit';
+import { layoutDef } from './registry';
 import type { Cx, ImageSlotDef, LayoutDef, LayoutStyle, Orientation, Plan, PlanImage } from './types';
 import { FILL_BUDGET } from './fillSlide';
 import { fieldBottomOf } from './proseLead';

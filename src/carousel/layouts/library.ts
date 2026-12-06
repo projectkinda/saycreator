@@ -2,99 +2,18 @@
 // free field the cut leaves. A layout may split itself with d.part(): part A stays on the field, part B sits on the plane when the slide has a cut. The engine (build.ts)
 // then runs the existing fit, balance, collision and final checks and draws planes, accent, chrome and background.
 import { measureWidth } from '../../image-engine/draw/text';
-import { measure, lineTexts, nearestWeight, Draw, CARD_PAD, S, setScale, accentInk, checkIcon, segmentBar, solidBar, sliderGraphic, toggleGraphic, arrow, quoteMark, questionMark } from './draw';
-import { readingOrder } from '../designed';
+import { measure, lineTexts, nearestWeight, Draw, CARD_PAD, S, accentInk, checkIcon, segmentBar, solidBar, sliderGraphic, toggleGraphic, arrow, quoteMark, questionMark } from './draw';
 import { IMAGE_LAYOUTS, PHOTO_BLEED_LAYOUTS, PHOTO_CARD_LAYOUTS } from './images';
 import { MORE_LAYOUTS } from './more';
 import { COVER_LAYOUTS } from './covers';
 import { PHOTO_ONLY_LAYOUTS } from './photoOnly';
 import { closingPlan } from './closingLooks';
-import type { Cut, Cx, Fields, LayoutDef, LayoutId, LayoutStyle, Plan, Slot } from './types';
+import type { Cut, LayoutDef, LayoutId, Slot } from './types';
+import { arr, kickerOf, lastWord, mk, place, str, stripArticle, withAccent } from './kit';
+import { LAYOUTS_BY_ID, layoutDef } from './registry';
+export { FILL, accentMeasureOf, arr, kickerOf, mk, place, str, stripArticle, withAccent } from './kit';
+export { LAYOUTS_BY_ID, layoutDef } from './registry';
 
-export const str = (f: Fields, k: string) => (typeof f[k] === 'string' ? (f[k] as string).trim() : '');
-export const arr = (f: Fields, k: string) => (Array.isArray(f[k]) ? (f[k] as string[]).map((x) => x.trim()).filter(Boolean) : []);
-const lastWord = (t: string) => t.replace(/[^\p{L}\p{N}%$\s'-]/gu, '').trim().split(/\s+/).pop() ?? '';
-
-const KS = [1, 1.15, 1.3225, 1.5209, 1.749];
-/** The share of the free height a drawing must fill: the type scale first, then the gaps. */
-export const FILL = 0.65;
-/** What place() aims for: a little over FILL, so the measured fill (the boxes' extent, rounded) is at least FILL. */
-const AIM = FILL + 0.02;
-/**
- * Plans a drawing in the free field. A short drawing is first scaled up in the type scale (1.15 steps, each text up to its own largest size) until it fills 65% of the free
- * height, then centred; only when every text has reached its largest size and it is still short are the gaps spread (to 65%). Part A (above part()) is centred in the
- * field, part B starts where the engine put the plane.
- */
-export function place(st: LayoutStyle, cx: Cx, anchor: 'center' | 'top' | 'bottom', fn: (d: Draw) => void): Draw {
-  const f = cx.field;
-  const fieldH = f.y1 - f.y0;
-  const plan = (k: number) => {
-    setScale(k);
-    const d = new Draw(st, f, cx);
-    fn(d);
-    return d;
-  };
-  const span = (d: Draw) => Math.max(0, d.maxY - Math.min(0, d.minY));
-  try {
-    let k = cx.k ?? 1;
-    if (cx.k === undefined && anchor !== 'top') {
-      let prev = span(plan(1));
-      if (prev < AIM * fieldH)
-        for (const nk of KS.slice(1)) {
-          const t = span(plan(nk));
-          if (t > 0.92 * fieldH) break;
-          k = nk;
-          if (t >= AIM * fieldH || Math.abs(t - prev) < 2) break; // filled, or every text is at its largest size
-          prev = t;
-        }
-    }
-    const dry = plan(k);
-    const part = dry.partFrom !== undefined;
-    const total = part ? dry.partFrom! - Math.min(0, dry.minY) : span(dry);
-    const gaps = part ? dry.gapSumA : dry.gapSum;
-    const scale = anchor !== 'top' && total < AIM * fieldH && gaps > 0 ? Math.min(2.8, 1 + (AIM * fieldH - total) / gaps) : 1;
-    const sized = total + (scale - 1) * gaps;
-    const start = anchor === 'top' ? f.y0 : anchor === 'bottom' && !part ? Math.max(f.y0, f.y1 - sized - 24) : Math.max(f.y0, Math.round((f.y0 + f.y1) / 2 - sized / 2));
-    setScale(k);
-    const d = new Draw(st, f, cx);
-    d.real = true;
-    d.k = k;
-    d.gapScale = scale;
-    d.y = start;
-    fn(d);
-    return d;
-  } finally {
-    setScale(1);
-  }
-}
-/** An accent phrase never starts with an article ("a result" accents "result", "the hoodie" accents "hoodie"); a phrase that is only an article stays as it is. */
-export const stripArticle = (p: string): string => {
-  const t = p.trim().replace(/[.,;:]+$/, '');
-  const out = t.replace(/^(?:(?:a|an|the)\s+)+/i, '');
-  return out || t;
-};
-/** The accent phrases of a slide: the layout's own `accent` field (one phrase or up to 3), else the last word of the headline. */
-export const withAccent = (slide0: Record<string, unknown>, headline: string, f: Fields, st: LayoutStyle): Record<string, unknown> => {
-  let slide = slide0;
-  const list = Array.isArray(f.accent) ? arr(f, 'accent').slice(0, 3) : str(f, 'accent') ? [str(f, 'accent')] : [lastWord(headline)];
-  // Round AQ: a phrase that lost its article keeps the phrase as written (`within`), so the highlight goes where the writer meant it ("a frame" is the second "frame")
-  const items = list.map((p) => { const t = p.trim().replace(/[.,;:]+$/, ''); const phrase = stripArticle(p); return { phrase, ...(phrase && phrase !== t ? { within: t } : {}) }; }).filter((x) => x.phrase);
-  if (!items.length) return slide;
-  // a marker bar is matched word by word: a trailing full stop on the headline would stop it from matching the last accent word
-  if (st.accentStyle === 'marker' && typeof slide.headline === 'string') slide = { ...slide, headline: slide.headline.replace(/[.,;:]+$/, '') };
-  // Round AX D: a style whose accent device is the italic (and not a marker) marks the accent with the italic face on every ground (devices.accentDevices)
-  const italic = !!st.deco?.italicAccent && !st.devices.marker && st.accentStyle === 'text' ? { italic: true } : {};
-  return { ...slide, accent: items.length === 1 ? { ...items[0], style: st.accentStyle, ...italic } : items.map((x) => ({ ...x, style: st.accentStyle, ...italic })) };
-};
-/**
- * Round BR: the highlighted phrases of a slide (the `accent` withAccent gives it) in the form the text measure takes (lineTexts, Draw.text's `acc`): the planner measures a headline the way the
- * drawing lays it out, each phrase kept whole on one line with a marker bar's padding. Undefined when the slide has no highlight.
- */
-export const accentMeasureOf = (accent: unknown, st: LayoutStyle): { phrases: string[]; within: (string | undefined)[]; marker: boolean } | undefined => {
-  const list = (Array.isArray(accent) ? accent : accent ? [accent] : []) as ({ phrase?: string; within?: string } | string)[];
-  const items = list.map((a) => (typeof a === 'string' ? { phrase: a, within: undefined } : { phrase: String(a.phrase ?? ''), within: a.within })).filter((x) => x.phrase);
-  return items.length ? { phrases: items.map((x) => x.phrase), within: items.map((x) => x.within), marker: st.accentStyle === 'marker' } : undefined;
-};
 /** A headline of three words or fewer is set big (up to 220 px, the statement mechanism puts it back after the engine's fit): the longest word must still fit the width. */
 const heroTitle = (d: Draw, text: string, align: 'left' | 'center', size = 140, gap = 0, lines = 3) => {
   let sz = size;
@@ -106,21 +25,6 @@ const heroTitle = (d: Draw, text: string, align: 'left' | 'center', size = 140, 
   }
   return d.text('title', text, { size: sz, max: Math.max(sz, 150), weight: 800, font: 'h', lines, min: 72, align, gap });
 };
-export const kickerOf = (d: Draw, text: string, align: 'left' | 'center', gap = 24) => text && d.text('kicker', text, { size: 48, weight: 600, fill: '$muted', align, lines: 1, gap });
-export const mk = (d: Draw, p: Pick<Plan, 'type' | 'fitAs' | 'slide'> & Partial<Plan>): Plan => ({
-  // reading order (top to bottom, then left to right): the engine takes a slide's rows in this order, so the slots must come in it (cells set side by side no longer swap their texts)
-  slots: [...d.slots].sort(readingOrder),
-  shapes: d.shapes.join(''),
-  planeShapes: d.planeShapes.join(''),
-  span: Math.max(0, d.maxY - Math.min(d.minY, d.maxY)),
-  parts: d.partFrom !== undefined ? { hA: Math.max(0, d.partFrom - Math.min(d.minY, d.partFrom)), hB: Math.max(0, d.maxY - (d.partStart ?? d.maxY)) } : undefined,
-  stepperPlane: d.hasB,
-  k: d.k,
-  ...(d.images.length ? { images: d.images } : {}),
-  ...(d.centres.length ? { centreIn: d.centres } : {}),
-  ...p,
-});
-
 const BASE_LIST: LayoutDef[] = [
   // 1 ------------------------------------------------------------------------------------------------------------------------------
   {
@@ -890,9 +794,8 @@ const BASE_LIST: LayoutDef[] = [
 // Round AR: photo-card is LAST, so no fallback or replacement that takes the first layout that fits starts choosing it (Round AW: photo-top-bleed, code-chosen too, just before it)
 const LAYOUT_LIST: LayoutDef[] = [...BASE_LIST, ...MORE_LAYOUTS, ...IMAGE_LAYOUTS, ...COVER_LAYOUTS, ...PHOTO_BLEED_LAYOUTS, ...PHOTO_CARD_LAYOUTS];
 // Round R: the picture-only layouts are drawn like any other (layoutDef finds them) but are not in LAYOUT_IDS: the writer, the gallery and the layout checks never offer them (they carry no text).
-export const LAYOUTS_BY_ID = Object.fromEntries([...LAYOUT_LIST, ...PHOTO_ONLY_LAYOUTS].map((l) => [l.id, l])) as Record<LayoutId, LayoutDef>;
+Object.assign(LAYOUTS_BY_ID, Object.fromEntries([...LAYOUT_LIST, ...PHOTO_ONLY_LAYOUTS].map((l) => [l.id, l])));
 export const LAYOUT_IDS = LAYOUT_LIST.map((l) => l.id) as LayoutId[];
-export const layoutDef = (id: string): LayoutDef | undefined => LAYOUTS_BY_ID[id as LayoutId];
 export type { Slot };
 
 // The cuts each layout supports (plain always). Hero layouts keep the engine's full-width headline, so they have no side plane.
