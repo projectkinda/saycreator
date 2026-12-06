@@ -757,7 +757,8 @@ export function toSpec(raw: unknown): SlideSpec | null {
     ...(Number.isInteger(Number(raw.picture)) && Number(raw.picture) >= 1 && Number(raw.picture) <= 12 && raw.picture !== null && raw.picture !== '' ? { hint: Number(raw.picture) } : {}),
   };
 }
-export function parseLibraryAnswer(text: string): { title: string; note: string | null; slides: SlideSpec[]; errors: string[] } {
+/** most: Round BT, the most slides this request allows (asked + 2, never past the platform cap or 10); an answer with more is not used. */
+export function parseLibraryAnswer(text: string, most: number = SLIDE_RANGE.carousel[1]): { title: string; note: string | null; slides: SlideSpec[]; errors: string[] } {
   const errors: string[] = [];
   let j: unknown;
   try {
@@ -770,6 +771,7 @@ export function parseLibraryAnswer(text: string): { title: string; note: string 
   slides.forEach((s, i) => !s && errors.push(`Slide ${i + 1} is not an object like {"layout": "...", "fields": {...}}.`));
   const [lo, hi] = SLIDE_RANGE.carousel;
   if (j.slides.length < lo || j.slides.length > hi) errors.push(`A carousel needs ${lo} to ${hi} slides (this answer has ${j.slides.length}).`);
+  else if (j.slides.length > most) errors.push(`This answer has ${j.slides.length} slides; the most this carousel allows is ${most}. Write at most ${most} slides and keep every sentence (a slide may carry two short sentences).`);
   return { title: typeof j.title === 'string' ? j.title.trim() : '', note: typeof j.note === 'string' && j.note.trim() ? j.note.trim() : null, slides: slides.filter((s): s is SlideSpec => !!s), errors };
 }
 
@@ -2033,6 +2035,9 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
   const [lo, hi] = SLIDE_RANGE[req.format];
   const n = Math.min(hi, Math.max(lo, req.slides));
   const first = buildLibraryPrompt(req, look, style, brief, n, handle);
+  // Round BT: the asked count + 2 (never past the platform cap or 10) is a rule of the answer, not only a request: an answer with more is not used. The same with "Keep every sentence"
+  // off, where the prompt asks for exactly the count: an answer a little over it is kept as before (Round AW), one past the cap is not.
+  const mostAllowed = req.format === 'carousel' ? mostSlidesFor(n, true, req.slidesMax) : hi;
   let calls = 0;
   let ms = 0;
   const tokens = { input: 0, output: 0 };
@@ -2049,10 +2054,10 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     return a.text;
   };
   let text = own ? '' : await ask(first);
-  let parsed = own ? { title: own.title, note: null as string | null, slides: own.specs, errors: [] as string[] } : parseLibraryAnswer(text);
+  let parsed = own ? { title: own.title, note: null as string | null, slides: own.specs, errors: [] as string[] } : parseLibraryAnswer(text, mostAllowed);
   if (!own && (parsed.errors.length || parsed.slides.length < lo)) {
     text = await ask([first, '', 'Your previous answer was:', text.slice(0, 6000), '', 'It cannot be used, for these reasons:', ...parsed.errors.map((e) => '- ' + e), '', 'Reply again with the corrected JSON object only.'].join('\n'));
-    parsed = parseLibraryAnswer(text);
+    parsed = parseLibraryAnswer(text, mostAllowed);
   }
   if (!own && (parsed.errors.length || parsed.slides.length < lo)) throw new WriterError('invalid', 'The writer answered twice, but neither answer could be used as a slide list.', parsed.errors.map((message) => ({ severity: 'error' as const, path: '', message })));
   let specs = own ? parsed.slides : parsed.slides.slice(0, hi);
