@@ -63,6 +63,10 @@ export function closingSentenceOf(text: string, layout: string, f: Fields): stri
  * Null when the button's words are not followed by the line's words in the sentence.
  */
 export function clauseOf(sentence: string, button: string, line: string): string | null {
+  return clauseSplitOf(sentence, button, line)?.clause ?? null;
+}
+/** Round BW: clauseOf with the words of the text that sat BETWEEN the button and the line (empty when the line goes straight on from the button). */
+function clauseSplitOf(sentence: string, button: string, line: string): { clause: string; between: string[] } | null {
   const plain = sentence.replace(/[‘’]/g, "'");
   const toks = [...plain.matchAll(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/gu)].map((m) => ({ w: m[0].toLowerCase(), at: m.index!, end: m.index! + m[0].length }));
   const bw = wordsOfText(button);
@@ -78,7 +82,7 @@ export function clauseOf(sentence: string, button: string, line: string): string
       while (from > 0 && LEAD.has(toks[from - 1].w)) from--;
       let end = toks[j + lw.length - 1].end;
       end += /^[.!?…]*/.exec(sentence.slice(end))![0].length;
-      return sentence.slice(toks[from].at, end);
+      return { clause: sentence.slice(toks[from].at, end), between: toks.slice(i + bw.length, j).map((t) => t.w) };
     }
   }
   return null;
@@ -101,7 +105,11 @@ export function dedupeClosing<T extends Spec>(specs: T[], text?: string): { spec
   let anyJoin = false;
   if (sentence) {
     for (const [b, l] of BUTTON_LINE[s.layout]) {
-      const c = str(f, b) && str(f, l) ? clauseOf(sentence, str(f, b), str(f, l)) : null;
+      const split = str(f, b) && str(f, l) ? clauseSplitOf(sentence, str(f, b), str(f, l)) : null;
+      // Round BW: a real button and its line in the order of the text with only a joining word ("and", "then" ...) left out between them are two parts of the sentence:
+      // the button stays a button ("Comment brain" over "I'll send you the document."). Only a clause cut in two (the line goes straight on from the button) is joined.
+      if (split && split.between.length && split.between.every((w) => LEAD.has(w))) continue;
+      const c = split?.clause ?? null;
       if (!c || c === str(f, l)) continue;
       const before = new Set(wordsOfText(`${str(f, b)} ${str(f, l)}`));
       restored.push(...wordsOfText(c).filter((w) => !before.has(w)));
