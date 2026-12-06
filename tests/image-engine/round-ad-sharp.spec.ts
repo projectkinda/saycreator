@@ -35,7 +35,8 @@ test('AD1: a whole photo under 70% of its slot is drawn sharp with rounded corne
   const f = (n: number) => Math.round(n * 10) / 10;
   // drawn whole, centred in the slot, clipped with the style's corner radius; no mask, no mirror, no blur of its own
   expect(r.svg).toContain(`<clipPath id="pic3x0"><rect x="${r.inSlot.x}" y="${r.inSlot.y}" width="${r.inSlot.w}" height="${r.inSlot.h}" rx="${r.radius}"/></clipPath>`);
-  expect(r.svg).toMatch(new RegExp(`<image href="picture:sq[^"]*" x="${f(r.inSlot.x)}" y="${f(r.inSlot.y)}" width="${f(r.inSlot.w)}" height="${f(r.inSlot.h)}" preserveAspectRatio="none" clip-path="url\\(#pic3x0\\)"/>`));
+  // Round BV (approved): Round BR part 2 writes data-text-over="..." on every picture; only that one attribute may follow, every other part of the tag stays exact
+  expect(r.svg).toMatch(new RegExp(`<image href="picture:sq[^"]*" x="${f(r.inSlot.x)}" y="${f(r.inSlot.y)}" width="${f(r.inSlot.w)}" height="${f(r.inSlot.h)}" preserveAspectRatio="none" clip-path="url\\(#pic3x0\\)"(?: data-text-over="[^"]*")?/>`));
   expect(r.svg).not.toContain('pic3x0m');
   expect(r.svg).not.toContain('pic3x0s');
   expect(r.svg).not.toContain('pic3x0b');

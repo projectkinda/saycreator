@@ -69,7 +69,9 @@ test('U2b: drawn: the photo whole on top of its mirrored, blurred, faded edge; n
   });
   // Round V: title-over-photo is drawn over the whole slide: the photo whole (4:3 in 1080 x 1350: 1080 x 810 at y 270), on top, feathered; under it the continuation: the picture and its two
   // mirrors, blurred, in the slot's clip (the whole slide), at full strength to the slide's edges
-  expect(r.svg).toContain('<image href="picture:p1#w=1280&amp;h=960&amp;fx=0.5&amp;fy=0.5&amp;z=1&amp;k=p" x="0" y="270" width="1080" height="810" preserveAspectRatio="none" mask="url(#pic1x0m)"/>');
+  // Round BV (approved): Round BR part 2 writes data-text-over="..." on every picture; only that one attribute may follow, every other part of the tag stays exact
+  const tag = '<image href="picture:p1#w=1280&amp;h=960&amp;fx=0.5&amp;fy=0.5&amp;z=1&amp;k=p" x="0" y="270" width="1080" height="810" preserveAspectRatio="none" mask="url(#pic1x0m)"';
+  expect(r.svg).toMatch(new RegExp(tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?: data-text-over="[^"]*")?/>'));
   expect(r.svg).toContain('transform="matrix(1 0 0 -1 0 540)"');
   expect(r.svg).toContain('transform="matrix(1 0 0 -1 0 2160)"');
   expect(r.svg).toContain('<feGaussianBlur stdDeviation="32" edgeMode="duplicate"/>');
