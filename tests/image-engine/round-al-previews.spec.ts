@@ -14,6 +14,22 @@ test('AL4 every tile of a picture slide is exactly the slide a click gives (same
     const PR: any = await import('/src/carousel/presets.ts');
     const IM: any = await import('/src/carousel/layouts/images.ts');
     const fonts: any = await import('/src/image-engine/fonts.ts'); await fonts.loadFonts();
+    // Round BV (approved fixture change): pA and pB are readable stand-in pictures made in the page, as in Rounds BA and BB (since Round BB a picture that cannot be read is refused by the
+    // card and the band at the top). A figure high in the portrait one, a landscape street; the face finder is a stand-in that finds no face on a picture it can read. Set after the
+    // design code has loaded (it loads the photo library, which sets the project's own picture resolver).
+    const FA: any = await import('/src/reference/faithful.ts'); const FF: any = await import('/src/carousel/faceFind.ts');
+    const wall = (w: number, h: number, fy: number) => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!;
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#d9d4cc'); gr.addColorStop(1, '#bdb6aa'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      const s = Math.min(w, h) * 0.09, cx = w / 2, cy = h * fy;
+      g.fillStyle = '#2471a3'; g.beginPath(); g.ellipse(cx, cy + 2.2 * s, 1.2 * s, 1.8 * s, 0, 0, 7); g.fill();
+      g.fillStyle = '#c68b62'; g.beginPath(); g.arc(cx, cy, 0.75 * s, 0, 7); g.fill();
+      return c.toDataURL('image/jpeg', 0.92);
+    };
+    const PICS: Record<string, string> = { pA: wall(1000, 1500, 0.15), pB: wall(1500, 1000, 0.35) };
+    FA.setPictureResolver(async (r: string) => PICS[r.slice(8).split('#')[0]] ?? null);
+    for (const id of Object.keys(PICS)) if (!(await FA.resolvePictureRef(`picture:${id}`))) throw new Error(`stand-in picture ${id} cannot be read: the picture resolver was replaced`);
+    FF.setFaceFinder(async (src: string) => ((await FA.resolvePictureRef(src)) ? [] : null));
     const style = D.styleFromPack(PR.presetPackFor('editorial-collage', false)).style;
     const images = [{ id: 'pA', width: 1000, height: 1500, content: 'photo' }, { id: 'pB', width: 1500, height: 1000, content: 'photo' }];
     const look = { hasPhoto: true, images };

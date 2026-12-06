@@ -173,13 +173,15 @@ export function galleryModel(lib: LibraryReport, look: Look, handle: string, i: 
       if (why) return { ...base, enabled: false, fit: 'off' as const, reason: why };
     }
     const pics = noPicture ? picturesFor(lib.plan!.specs, look.images ?? [], i, id, cur.variant, true) : null;
+    // Round BV: photo-card is never drawn without its photo (choiceDrawRaw refuses it), so with no picture of the project that fits it is not offered
+    if (id === 'photo-card' && !current && noPicture && !pics?.fields) return { ...base, enabled: false, fit: 'off' as const, reason: NO_PICTURE_FITS };
     const change: NonNullable<GalleryEntry['change']> = {};
     const number = o && !current ? addedNumber(src, o) : '';
     if (number) change.number = number;
     if (o?.dropped.length) change.drops = o.dropped;
     if (pics?.fields) change.photoFrom = pics.from;
     const badges = badgesOf(change, listNumbersIn(src.fields));
-    const reason = noPicture && !pics?.fields ? 'None of your pictures fits this layout\'s picture space.' : badges.length ? badges.join('. ') + '.' : undefined;
+    const reason = noPicture && !pics?.fields ? NO_PICTURE_FITS : badges.length ? badges.join('. ') + '.' : undefined;
     const fit: GalleryEntry['fit'] = current ? 'clean' : noPicture && !pics?.fields ? 'off' : badges.length ? 'change' : 'clean';
     return { ...base, enabled: true, fit, reason, ...(near.has(id) && !current ? { near: true as const } : {}), ...(o?.dropped.length ? { drops: true } : {}), ...(noPicture ? { noPicture: true } : {}), ...(badges.length ? (current ? { badges } : { change, badges }) : {}) };
   });
@@ -276,6 +278,8 @@ export async function drawGalleryTile(lib: LibraryReport, look: Look, handle: st
   else TILE_REASONS.set(k, r.reasons[0] ?? '');
   return r.ok ? r.d.built!.svg : null;
 }
+/** The reason a picture layout is not offered, or not drawn, when none of the project's pictures fits its picture space. */
+const NO_PICTURE_FITS = 'None of your pictures fits this layout\'s picture space.';
 /** Round AW: why the last tile of slide `i` in this layout and look could not be drawn (a refusal of its photo), for the tile that says it does not fit. */
 const TILE_REASONS = new Map<string, string>();
 export const tileRefusal = (i: number, layout: string, variant: 0 | 1): string | undefined => TILE_REASONS.get(i + '|' + layout + '|' + variant) || undefined;
@@ -389,10 +393,13 @@ async function choiceDrawRaw(lib: LibraryReport, look: Look, handle: string, i: 
     fields = withoutImages(fields);
     // (Round AM: with `reuse`, the layout picker's choice, a picture another slide also shows when no free one fits)
     if (look.images?.length && imageSlotsOf(layout).length) {
-      const got = picturesFor(lib.plan.specs, look.images, i, layout, variant, !!ch.reuse).fields;
+      // (Round BV: photo-card borrows a picture another slide shows even without `reuse`, as the picker's tile does: a photo card with no photo is never right)
+      const got = picturesFor(lib.plan.specs, look.images, i, layout, variant, !!ch.reuse || layout === 'photo-card').fields;
       if (got) fields = { ...fields, ...got };
     }
   }
+  // Round BV: photo-card is never drawn without its photo (it has no text-only form worth showing: a card over an empty space)
+  if (layout === 'photo-card' && typeof fields.image !== 'string') return { ok: false, reasons: [NO_PICTURE_FITS] };
   // Round AM: the words a move leaves out (or the item's number it puts in the headline) stay with the slide: a later move maps from them and brings them back
   let left: SlideSpec['left'];
   if (moved && !ch.fields) {
