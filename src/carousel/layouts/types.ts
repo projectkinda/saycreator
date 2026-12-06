@@ -41,6 +41,10 @@ export interface Ground {
   invertGround?: string;
   /** Round BM: the ink the style had for that ground (its text on the accent before the guard), so the inverted slide is drawn as the style drew it. Absent: the ink on the accent. */
   invertInk?: string;
+  /** Round BW: the colour thin marks (outlines, rings, underlines, rules) take when the accent is kept as a fill (it shows) but is under 3:1 against the ground or the card: same hue, 3:1. Absent: the accent. */
+  accentMark?: string;
+  accent2Mark?: string;
+  accent3Mark?: string;
   /** Drawn over the ground colour (bg is then the stop that reads worst, so the contrast holds on every stop). */
   gradient?: Gradient;
 }
@@ -55,7 +59,7 @@ export interface Flavour {
   variants?: Partial<Record<LayoutId, 0 | 1>>;
 }
 export interface LayoutStyle {
-  palette: { bg: string; text: string; muted: string; accent: string; surface: string; onAccent?: string; /** Round J: the brand's second and extra colour (small marks, thin rules); absent = the accent. */ accent2?: string; accent3?: string; /** Round BM: see Ground.invertGround and Ground.invertInk. */ invertGround?: string; invertInk?: string };
+  palette: { bg: string; text: string; muted: string; accent: string; surface: string; onAccent?: string; /** Round J: the brand's second and extra colour (small marks, thin rules); absent = the accent. */ accent2?: string; accent3?: string; /** Round BM: see Ground.invertGround and Ground.invertInk. */ invertGround?: string; invertInk?: string; /** Round BW: see Ground.accentMark. */ accentMark?: string; accent2Mark?: string; accent3Mark?: string };
   fonts: { headline: FontFamily; body: FontFamily };
   /** Palette rhythm: 2 or 3 grounds, slide i takes ground i mod n (the palette above is the first). */
   rhythm?: Ground[];

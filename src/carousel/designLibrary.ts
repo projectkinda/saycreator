@@ -7,7 +7,8 @@ import type { CarouselScript } from '../image-engine/carousel/types';
 import type { Layer, TextLayer } from '../image-engine/types';
 import { layoutText } from '../image-engine/draw/text';
 import { signatureDevices, styleBriefOf, type PackGround, type StyleOverrides, type StylePack } from '../reference/pack';
-import { FONT_NAMES, type RLayer } from '../reference/recreate';
+import { FONT_NAMES, markerInk, type RLayer } from '../reference/recreate';
+import { accentVisible } from './colourVisibility';
 import type { Designed, DesignedSlide, Look } from './designed';
 import { LAYOUT_IDS, buildSlide, cutsOf, layoutDef, rotateCuts, rotateVariants, validateSlideContent, type Built, type Cut, type Fields, type LayoutId, type LayoutStyle } from './layouts';
 import { coloursFor, fromHsl, inkOn, invertBase, lightenForText, quietOn, readableInk, rolesFor, toHsl } from './layouts/cuts';
@@ -371,7 +372,7 @@ export function styleFromPack(pack: StylePack | null | undefined): { style: Layo
 /** Round BL: the least an accent used as a fill needs against the ground and the card behind it (a non-text part), and text on the fill against it. */
 export const ACCENT_FILL_MIN = 3;
 export const ON_ACCENT_MIN = 4.5;
-type GroundTokens = { bg: string; text: string; muted: string; accent: string; surface: string; onAccent?: string; accent2?: string; accent3?: string; invertGround?: string; invertInk?: string; gradient?: { angle: number; stops: { at: number; color: string }[] } };
+type GroundTokens = { bg: string; text: string; muted: string; accent: string; surface: string; onAccent?: string; accent2?: string; accent3?: string; invertGround?: string; invertInk?: string; accentMark?: string; accent2Mark?: string; accent3Mark?: string; gradient?: { angle: number; stops: { at: number; color: string }[] } };
 /** Round BM: the weakest a rule may be on an inverted ground: the muted ink at the opacity a thin rule is drawn with (statement-question: 0.6). */
 const RULE_OPACITY = 0.6;
 /**
@@ -420,6 +421,7 @@ export function guardAccentFills(style: LayoutStyle, builtIn: string[] = []): { 
     const grounds = g.gradient?.stops.length ? g.gradient.stops.map((s) => s.color) : [g.bg];
     const on = [...grounds, g.surface];
     let out = g;
+    const hybrid = new Set<string>();
     for (const key of ['accent', 'accent2', 'accent3'] as const) {
       const c = out[key];
       if (!c || !HEX6.test(c)) continue;
@@ -428,14 +430,24 @@ export function guardAccentFills(style: LayoutStyle, builtIn: string[] = []): { 
       if (v.how === 'kept') continue;
       const hardest = against.reduce((w, s) => (contrast(c, s) < contrast(c, w) ? s : w), against[0]);
       const what = hardest === g.surface && !grounds.includes(hardest) ? `the card ${hardest}` : `the ground ${hardest}`;
+      const name = key === 'accent' ? 'Accent' : key === 'accent2' ? 'Second colour' : 'Extra colour';
+      // Round BW (the hybrid rule): a fill that shows on everything it sits on (Round J's rule: brightness or a clear colour difference) keeps the brand colour for buttons, bars and chips;
+      // only the thin marks (outlines, rings, underlines, rules) take the same-hue colour at 3:1. A fill that cannot be seen is still nudged as Round BL did.
+      if (against.every((s) => accentVisible(c, s))) {
+        out = { ...out, [`${key}Mark`]: v.color };
+        hybrid.add(key);
+        note(`${name} ${c.toUpperCase()} is close to ${what} in brightness (${contrast(c, hardest).toFixed(2)}:1) but its colour shows, so buttons, bars and chips keep ${c.toUpperCase()}; thin lines and rings use ${v.color}${v.how === 'ink' ? ' (the text ink)' : v.how === 'chroma' ? ' (same hue, less saturated)' : ' (same hue)'} (${Math.min(...against.map((s) => contrast(v.color, s))).toFixed(1)}:1).`);
+        continue;
+      }
       const how = v.how === 'ink' ? `no colour of its hue reaches ${ACCENT_FILL_MIN}:1 there, so fills use the text ink ${v.color}` : `so fills use ${v.color}${v.how === 'chroma' ? ' (same hue, less saturated)' : ' (same hue)'}`;
-      note(`${key === 'accent' ? 'Accent' : key === 'accent2' ? 'Second colour' : 'Extra colour'} ${c.toUpperCase()} was too close to ${what} for buttons and dots (${contrast(c, hardest).toFixed(2)}:1), ${how} (${Math.min(...against.map((s) => contrast(v.color, s))).toFixed(1)}:1).`);
+      note(`${name} ${c.toUpperCase()} was too close to ${what} for buttons and dots (${contrast(c, hardest).toFixed(2)}:1), ${how} (${Math.min(...against.map((s) => contrast(v.color, s))).toFixed(1)}:1).`);
       out = { ...out, [key]: v.color };
     }
     // the ink on the accent fill: re-derived when the accent changed, or when it does not read on it
     const changed = out.accent !== g.accent;
     const on0 = g.onAccent;
-    if (changed || (on0 && contrast(on0, out.accent) < ON_ACCENT_MIN)) {
+    // Round BW: a kept brand fill always gets an ink that reads on it (4.5:1), named or not
+    if (changed || (on0 && contrast(on0, out.accent) < ON_ACCENT_MIN) || (hybrid.has('accent') && !on0 && contrast(markerInk({ bg: out.bg, text: out.text }, out.accent), out.accent) < ON_ACCENT_MIN)) {
       const ink = readableInk(out.accent, [on0 ?? g.text, g.text, g.bg, '#FFFFFF', '#000000'], ON_ACCENT_MIN);
       if (ink !== on0) {
         out = { ...out, onAccent: ink };

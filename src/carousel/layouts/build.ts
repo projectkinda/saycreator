@@ -146,6 +146,32 @@ const secondOf = (r: Roles, p: 'f' | 'p' | ''): Record<string, string> => Object
 const stripSecond = (r: Roles): Record<string, string | undefined> => { const o: Record<string, string | undefined> = { ...r }; for (const [k] of SECOND) delete o[k]; return o; };
 const foldSecond = (svg: string, r: Roles, p: 'f' | 'p' | ''): string => SECOND.reduce((s, [k, b]) => (differs(r, k, b) ? s : s.replace(new RegExp('\\$' + tokenName(k, p) + '\\b', 'g'), '$' + tokenName(b, p))), svg);
 
+/** Round BW: a stroke this wide or thinner is a thin mark (an outline, a ring, an underline, a rule); a wider one is drawn as a band and counts as a fill. */
+const MARK_MAX_WIDTH = 12;
+/**
+ * Round BW (the hybrid rule): when the accent-fill guard kept a brand colour as a fill but marked it under 3:1 (st.palette.accentMark ...), the thin strokes drawn in that colour take the mark
+ * colour; fills (buttons, bars, chips, discs, bands) keep the brand colour. Only on a surface whose accent role is that colour (an inverted surface has other roles). No mark: the svg as it was.
+ */
+function markStrokes(svg: string, st: LayoutStyle, S: 'f' | 'p', F: Roles, P: Roles): string {
+  const pal = st.palette;
+  const marks: Record<string, string> = {};
+  for (const [k, mk] of [['accent', 'accentMark'], ['accent2', 'accent2Mark'], ['accent3', 'accent3Mark']] as const) {
+    const base = pal[k], mark = pal[mk];
+    if (!base || !mark) continue;
+    for (const [surf, r] of [['f', F], ['p', P]] as const) {
+      const role = r[k as keyof Roles] as string | undefined;
+      if (!role || role.toUpperCase() !== base.toUpperCase()) continue;
+      marks[tokenName(k, surf)] = mark.toUpperCase();
+      if (surf === S) marks[k] = mark.toUpperCase();
+    }
+  }
+  if (!Object.keys(marks).length) return svg;
+  return svg.replace(/<[a-z]+\b[^>]*\bstroke="\$([A-Za-z0-9]+)"\s+stroke-width="([\d.]+)"[^>]*>/g, (tag, tok: string, w: string) => {
+    if (!marks[tok] || Number(w) > MARK_MAX_WIDTH) return tag;
+    return tag.replace(`stroke="$${tok}"`, `stroke="${marks[tok]}"`);
+  });
+}
+
 /** Builds one slide: layout id + variant + fields + style (+ cut, invert, density) -> finished SVG and layers. No model call. */
 /** The style of slide i: with a palette rhythm, ground i mod n replaces the palette (and a gradient over it). */
 export function groundOf(st: LayoutStyle, index: number, ground?: number): LayoutStyle {
@@ -315,7 +341,7 @@ export async function buildSlide(layoutId: string, variant: 0 | 1, fields0: Fiel
   const stepper = plan.stepper ? on(stepperSvg(plan.stepper.steps, plan.stepper.current, plan.stepper.bounds).replace(/Instrument Sans/g, st.fonts.body), plan.stepperPlane ? 'p' : 'f') : '';
   const photo = plan.photo ? on(`<rect data-image-slot="inset" data-mask="rect" data-fit="cover" x="${plan.photo.x}" y="${plan.photo.y}" width="${plan.photo.w}" height="${plan.photo.h}" fill="$surface"/>`, 'f') : '';
   const svg0 = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350" data-type="${key}" data-layout="${layoutId}" data-palette='${JSON.stringify(palette)}'>${on(background(st), 'f')}${g.plane(colours.edge)}${on(plan.shapes, 'f')}${on(plan.planeShapes, 'p')}${photo}${slots.map((s) => slotSvg(s, on(s.fill, s.plane ? 'p' : 'f'))).join('')}${stepper}</svg>`;
-  const svg = foldSecond(foldSecond(foldSecond(svg0, S === 'p' ? P : F, ''), F, 'f'), P, 'p');
+  const svg = markStrokes(foldSecond(foldSecond(foldSecond(svg0, S === 'p' ? P : F, ''), F, 'f'), P, 'p'), st0, S, F, P);
   const parsed = await parsePack(svg, layoutId + ' ' + variant, palette);
   if (!parsed.ok) return fail(parsed.reasons);
   // The layout's own measured boxes replace the boxes the parser guessed from the sample words.

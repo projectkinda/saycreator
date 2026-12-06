@@ -23,9 +23,9 @@ test('BM1 inverted slides of a guarded style: their own ground, outline and rule
     const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
     const over = (top: string, under: string, op: number) => '#' + hex(under).map((u, i) => Math.round(u + (hex(top)[i] - u) * op).toString(16).padStart(2, '0')).join('');
     const opts = { handle: '@saycreator', index: 1, total: 7, cut: 'plain', invert: 'full', density: 'normal' };
-    // (a) the two uploaded styles the guard changed
+    // (a) the uploaded style the guard changed (Round BW, approved: whatsapp-photo's accent shows, so the hybrid rule keeps it and it has no inverted ground of its own)
     const a = [];
-    for (const id of ['upload-text-poster', 'upload-whatsapp-photo']) {
+    for (const id of ['upload-text-poster']) {
       const { style, notes } = DL.styleFromPack(PK.packFromStyle(UPLOADS[id]));
       for (const v of [0, 1]) {
         const st = await DL.drawOne({ layout: 'cover-sticker', fields: LY.layoutDef('cover-sticker').samples.normal, accents: [] }, v, style, opts);

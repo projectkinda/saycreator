@@ -62,7 +62,9 @@ test('BL1 the accent-fill guard: an uploaded style is fixed with a plain note, a
   }
   // (c) the hue is kept on a lightness nudge (within a rounding degree), and the fill reads on the ground and the card
   for (const h of r.hues) {
-    expect(h.after, h.id).not.toBe(h.before);
+    // Round BW (approved): only text-poster's accent cannot be seen and is nudged; whatsapp-photo and upload-gradient show (Round J's rule) and keep their accent as a fill
+    if (h.id === 'upload-text-poster') expect(h.after, h.id).not.toBe(h.before);
+    else expect(h.after, h.id).toBe(h.before);
     if (h.satBefore > 0.05) expect(Math.min(Math.abs(h.hueAfter - h.hueBefore), 360 - Math.abs(h.hueAfter - h.hueBefore)), `${h.id}: hue ${h.hueBefore} -> ${h.hueAfter}`).toBeLessThanOrEqual(3);
   }
   // (d) a brand colour that fails is fixed through the app path, with a note; every second colour now clears 3:1
