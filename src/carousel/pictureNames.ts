@@ -12,6 +12,8 @@ import { pickPicture } from './picturePick';
 import { IMAGE_LAYOUT_IDS, isScreenshot, pictureLayoutCap, type PicInfo } from './layouts/images';
 
 const STOP = new Set(['a', 'an', 'the', 'of', 'to', 'in', 'on', 'and', 'or', 'my', 'your', 'our', 'is', 'it', 'for', 'at', 'with', 'by']);
+/** Round BY: the same words, for the caption match (captionMatch.ts). */
+export const STOP_WORDS: ReadonlySet<string> = STOP;
 /** The lowercase words of a text, without punctuation. */
 export const wordsOf = (text: string): string[] => (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((w) => !STOP.has(w));
 /** A word and its simple stems: a final "s", "es", "ing" or "ed" removed (at least 3 letters stay). Two words match when their stems meet ("style" and "styles", "edit" and "editing"). */

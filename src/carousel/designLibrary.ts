@@ -37,6 +37,7 @@ import { parseRef } from './layouts/images';
 import { pictureReadable } from './layouts/pictureFit';
 import { measurePhotoContrast, repairChromeText, repairSideLabel, unreadContrastWhy, type PhotoContrastRole } from './photoContrast';
 import { namePass } from './pictureNames';
+import { captionPass } from './captionMatch';
 import { heroPass, picturePass, screenshotPass, separatePictureRuns, type PictureSwap } from './picturePass';
 import { isTallShot, photoFitOf, shapePass, tallShotTooSmall, type ShapeRow } from './photoShape';
 import { goodHome, rescuePass, type RescueRow } from './pictureRescue';
@@ -1268,6 +1269,8 @@ export function trimNote(t: Trim): string {
   if (t.field === 'closing sub line') return `slide ${t.slide}: the line under the closing headline, "${t.from}", uses words that are not in the text, so the code left it out (an offer or promise is never invented).`;
   if (t.field === 'pointing line') { const [to, ...b] = t.to.split('|'); return `slide ${t.slide}: "${t.from}" points back to the sentence before it in your text ("${b.join('|')}"), which is on slide ${to}, so the code put it under that sentence on slide ${to}, word for word.`; }
   if (t.field === 'pointing line kept') return `slide ${t.slide}: "${t.from}" points back to the sentence before it in your text ("${t.to}"), which is on another slide; that slide has no free line it fits, so it stays where the writer put it.`;
+  if (t.field === 'caption pictures') return `slide ${t.slide}: each caption is next to the picture whose description matches it: ${t.to}.`;
+  if (t.field === 'caption text') return `slide ${t.slide}: the captions could not be matched to the pictures (${t.to}), so the code shows them as text under the headline, every word kept; the pictures can go on other slides.`;
   if (t.field === 'headline in text') return `slide ${t.slide}: the headline "${t.from}" repeated words of the sentence under it, so the code shows your sentence once, in its order: ${t.to}.`;
   if (t.field === 'list title names first') return `slide ${t.slide}: the title "${t.from}" already names the first of the list in your text, so numbering the items from 1 would put the second one first; the code shows the same list with dots instead of numbers (${t.to}).`;
   if (t.to.startsWith('(removed')) return `slide ${t.slide}: ${t.field} "${t.from}" repeats the headline, so the code left it out.`;
@@ -2166,6 +2169,10 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     const np = namePass(specs, look);
     specs = np.specs;
     pictureSwaps = [...np.swaps];
+    // Round BY: a slide with a caption next to each picture takes the pictures whose descriptions match its captions, or is drawn as text (captionMatch.ts)
+    const cm = captionPass(specs, look.images);
+    specs = cm.specs;
+    for (const r of cm.rows) tr.trims.push({ slide: r.slide, field: r.result === 'matched' ? 'caption pictures' : 'caption text', from: r.layout, to: r.why, max: 0 });
     // a screenshot is never under text: the slides the writer put in such a layout move to one that shows it whole (same words)
     const ss = screenshotPass(specs, look);
     specs = ss.specs;
