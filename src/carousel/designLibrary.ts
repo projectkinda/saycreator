@@ -29,6 +29,7 @@ import { settleScrim } from './scrim';
 import { FACE_COVER, faceCheckProblem, faceCoverOf, facesOf } from './faceFind';
 import { SLOT_FILL_LAYOUTS } from './layouts/fillSlide';
 import { keepListNumbers } from './listNumbers';
+import { splitRepeatedHeadlines } from './headlineRepeat';
 import { dedupeClosing } from './closingRepeat';
 import { parseRef } from './layouts/images';
 import { pictureReadable } from './layouts/pictureFit';
@@ -906,6 +907,16 @@ export function trimProse(specs: SlideSpec[]): { specs: SlideSpec[]; trims: Trim
   });
   return { specs: out, trims };
 }
+/**
+ * Round BX: the pass for a written deck: a headline that is a piece of the one-sentence text under it shows the sentence once, in its order (headlineRepeat.ts). Each change is a trim, said
+ * in plain words in the deck's notes.
+ */
+export function bxPasses(specs: SlideSpec[], _text: string): { specs: SlideSpec[]; trims: Trim[] } {
+  const trims: Trim[] = [];
+  const hs = splitRepeatedHeadlines(specs);
+  for (const c of hs.changed) trims.push({ slide: c.slide, field: 'headline in text', from: c.headline, to: `the headline "${c.newHeadline}" and under it "${c.newText}"`, max: 0 });
+  return { specs: hs.specs, trims };
+}
 export function dropRepeats(specs: SlideSpec[]): { specs: SlideSpec[]; trims: Trim[] } {
   const trims: Trim[] = [];
   const out = specs.map((sp, i) => {
@@ -1248,6 +1259,7 @@ export function trimNote(t: Trim): string {
   if (t.field === 'emoji') return `slide ${t.slide}: the writer left out the ${t.from} of your text, so the code put it back after the same words: "${t.to}".`;
   if (t.field === 'invented button') return `slide ${t.slide}: the button "${t.from}" is not your words (${t.to.split(';')[0]}), so the code left it out:${t.to.split(';').slice(1).join(';')}.`;
   if (t.field === 'closing sub line') return `slide ${t.slide}: the line under the closing headline, "${t.from}", uses words that are not in the text, so the code left it out (an offer or promise is never invented).`;
+  if (t.field === 'headline in text') return `slide ${t.slide}: the headline "${t.from}" repeated words of the sentence under it, so the code shows your sentence once, in its order: ${t.to}.`;
   if (t.to.startsWith('(removed')) return `slide ${t.slide}: ${t.field} "${t.from}" repeats the headline, so the code left it out.`;
   if (t.field === 'button') return `slide ${t.slide}: the button "${t.from}" is not an action phrase (verb first, 2 to 4 words), so the code left it out: ${t.to}.`;
   return `slide ${t.slide}: ${t.field} "${t.from}" is ${t.from.length} characters, over its limit of ${t.max}: trimmed to "${t.to}" at a word boundary by the code (no retry call).`;
@@ -2115,6 +2127,10 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     const re = restoreEmojis(specs, req.text);
     specs = re.specs;
     tr.trims.push(...re.trims);
+    // Round BX: a headline that is a piece of the sentence under it: the sentence is shown once, in its order (headlineRepeat.ts)
+    const bx = bxPasses(specs, req.text);
+    specs = bx.specs;
+    tr.trims.push(...bx.trims);
   }
   // one step-numeral slide alone in a deck is not a sequence: it is drawn as split-text with the same words (for the person's own script too)
   {
@@ -2308,6 +2324,12 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
       const ln = keepListNumbers(specs, req.text);
       specs = ln.specs;
       tr.trims.push(...ln.trims);
+      // Round BX: a redone slide gets the headline-repeat pass too (for a written deck; the trims of the slides already done are not repeated: the pass changes nothing there)
+      if (!own) {
+        const bx = bxPasses(specs, req.text);
+        specs = bx.specs;
+        tr.trims.push(...bx.trims);
+      }
       // Round AR: and the photo arrangements again (a redone or kept slide may now repeat its neighbour's)
       if (look.images?.length && photoVarietyRule.on) {
         const vr = await applyPhotoVariety(specs, look, style, handle, ctaCtx);
