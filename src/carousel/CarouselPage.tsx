@@ -731,7 +731,7 @@ export default function CarouselPage() {
   /** Puts a picture one place earlier or later (the order is the order the code tries the pictures in when it places them). */
   /** The chip on a picture: switch it between "Screenshot" and "Photo" (what the code does with it follows). */
   const setLabel = (id: string, label: string) => setPhotos((before) => before.map((p) => (p.id === id ? { ...p, label: label.slice(0, 40), labelAuto: undefined } : p)));
-  const setContent = (id: string, content: 'screenshot' | 'photo') => setPhotos((before) => before.map((p) => (p.id === id ? { ...p, content } : p)));
+  const setContent = (id: string, content: 'screenshot' | 'photo') => setPhotos((before) => before.map((p) => (p.id === id ? { ...p, content, contentSwitched: true } : p)));
   /** Round N: "Keep the full picture" (letterbox bars kept) or not: the slides that show the picture are drawn again at its new shape (one undo step, no model call). */
   const setFullPicture = async (id: string, full: boolean) => {
     const nextMetas = pictures.map((p) => (p.id === id ? { ...p, fullPicture: full || undefined } : p));

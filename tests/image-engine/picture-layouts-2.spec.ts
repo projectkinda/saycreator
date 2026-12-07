@@ -296,10 +296,12 @@ test('the picture pass gives the new layouts their pictures by shape and the upg
     const ids = d.specs.flatMap((s: any) => Object.entries(s.fields).filter(([k]) => /^image\d?$/.test(k)).map(([, v]: any) => String(v).slice(8).split('#')[0]));
     const at = (l: string) => d.specs.findIndex((s: any) => s.layout === l);
     const picOf = (i: number) => Object.entries(d.specs[i].fields).filter(([k]) => /^image\d?$/.test(k)).map(([, v]: any) => String(v).slice(8).split('#')[0]);
-    return { layouts: d.specs.map((s: any) => s.layout), ids, title: picOf(at('title-over-photo')), phone: picOf(at('phone-frame')), twin: picOf(at('twin-photos')), calls: d.lib.calls };
+    // Round BY (R1): the phone slide is found by its words; a tall picture drawn under 22% of the slide's width in the phone outline (the 547x2400 one: 16%) is moved to split-half
+    const phoneAt = d.specs.findIndex((s: any) => s.fields.headline === 'Open it and tap start');
+    return { layouts: d.specs.map((s: any) => s.layout), ids, title: picOf(at('title-over-photo')), phoneLayout: d.specs[phoneAt]?.layout, phone: picOf(phoneAt), twin: picOf(at('twin-photos')), calls: d.lib.calls };
   });
   expect(r.layouts.slice(0, 1)).toEqual(['title-over-photo']);
-  expect(r.layouts).toContain('phone-frame');
+  expect(['phone-frame', 'split-half'], 'the phone slide keeps a phone outline, or a half for a tall picture: ' + JSON.stringify(r)).toContain(r.phoneLayout);
   expect(r.layouts).toContain('twin-photos');
   expect(['tall', 'portrait'], 'the phone takes a tall or portrait picture: ' + JSON.stringify(r)).toContain(r.phone[0]);
   expect(r.title.length).toBe(1);

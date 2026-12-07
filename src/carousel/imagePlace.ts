@@ -25,6 +25,22 @@ const cost = (p: PicInfo, aspect: number, accepts: string[], orientation: string
 export const CROP_OK = 0.6;
 /** Round N: the layouts that always draw a tall screenshot under about 22% of the slide's width (out/round-n/tall-screenshot.md): the placement and the picker never give them one. */
 export const TALL_SHOT_SMALL: readonly string[] = ['list-under-band'];
+/** Round N part 4: a picture this narrow (width / height) is tall (a phone screen). */
+export const TALL_PICTURE_ASPECT = 0.62;
+/**
+ * Round BY (R1): the rules for a tall screenshot (drawn at 22% of the slide's width at least, moved to a layout that shows it larger, or given its own picture slide) apply to every tall
+ * picture, read as a photo or not: a phone screenshot sent as a JPEG reads as a photo (its compression looks like camera grain) and was drawn at 20% of the width. A switch the
+ * before/after comparison turns off; the app never does.
+ */
+export const tallPictureRule = { on: true };
+/** Is this picture tall in the sense of the tall-screenshot rules (a screenshot; with Round BY any picture) 0.62 wide or narrower? */
+export const tallPicture = (p: { width: number; height: number; content?: string }): boolean => p.width / p.height <= TALL_PICTURE_ASPECT && (isScreenshot(p) || tallPictureRule.on);
+/**
+ * Round BY (R2): the layouts that show pictures as tiles (two or four side by side) never take a tall picture: one 0.62 wide or narrower is drawn at 13 to 17% of the slide's width there in
+ * every style (out/round-by/measure.md). (Before, these two took a tall picture and showed its top.) A switch the before/after comparison turns off; the app never does.
+ */
+export const tallTileRule = { on: true };
+
 /** A picture this tall (aspect 0.5 or less, like a phone screenshot) shows its top and goes to a one-picture layout. */
 export const TALL = 0.5;
 /** The multi-picture layouts that take a tall picture in a tile (it shows its top). */
@@ -48,9 +64,9 @@ export function placeOne(layout: string, variant: 0 | 1, free0: PicInfo[]): Fiel
   // a very tall picture (a phone screenshot) is never cut into one of several small slots: it goes to a one-picture layout (a split panel)
   // a screenshot is never placed under text (a title over a photo); a very tall picture is never cut into one of several small slots
   const free1 = TEXT_OVER_PICTURE.includes(layout) ? free0.filter((p) => !isScreenshot(p)) : free0;
-  const free2 = slots.length >= 2 && !TALL_OK.has(layout) ? free1.filter((p) => picAspect(p) > TALL) : free1;
+  const free2 = slots.length >= 2 && !TALL_OK.has(layout) ? free1.filter((p) => picAspect(p) > TALL) : TALL_OK.has(layout) && tallTileRule.on ? free1.filter((p) => picAspect(p) > TALL_PICTURE_ASPECT) : free1;
   // Round N: a tall screenshot (0.62 wide or narrower) is drawn at 21 to 23% of the slide's width in list-under-band, too small to read: never placed there
-  const free = TALL_SHOT_SMALL.includes(layout) ? free2.filter((p) => !(isScreenshot(p) && picAspect(p) <= 0.62)) : free2;
+  const free = TALL_SHOT_SMALL.includes(layout) ? free2.filter((p) => !tallPicture(p)) : free2;
   const need = imagesNeeded(layout);
   const fill = (pool: PicInfo[]): { picked: string[]; fields: Fields } => {
     const left = [...pool];
@@ -102,7 +118,7 @@ export function placeImages<T extends PlaceableSpec>(specs: T[], variants: (0 | 
     if (!imageSlotsOf(sp.layout).length) continue;
     // a screenshot is never the cover unless the person pinned it there
     // (Round O: a slide that measured a tall screenshot too small takes none)
-    const got = placeOne(sp.layout, variants[i] ?? 0, pics.filter((p) => !used.has(p.id) && !(i === 0 && isScreenshot(p)) && !(sp.refuseTall && isScreenshot(p) && picAspect(p) <= 0.62)));
+    const got = placeOne(sp.layout, variants[i] ?? 0, pics.filter((p) => !used.has(p.id) && !(i === 0 && isScreenshot(p)) && !(sp.refuseTall && tallPicture(p))));
     if (!got) { out[i] = { ...sp, fields: base }; continue; }
     usedIds(got).forEach((id) => used.add(id));
     out[i] = { ...sp, fields: { ...base, ...got } };

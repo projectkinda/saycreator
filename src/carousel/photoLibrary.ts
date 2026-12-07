@@ -22,6 +22,8 @@ export interface PictureMeta {
   bytes: number;
   /** A screenshot or a photo, read from its pixels when it was added (the person can switch it). Missing on an older project: treated as a screenshot (safe by default, see contentOr). */
   content?: PictureContent;
+  /** Round BY: the person switched the reading with the Screenshot / Photo chip (missing: the reading made from the pixels when the picture was added). */
+  contentSwitched?: true;
   /** Round 18: what the person says this picture is ("What is this?", at most 40 characters). Saved with the project; the code (and the writer) place the picture on the slide whose words match it. */
   label?: string;
   /** Round AE: the name box was filled by the automatic description (the person has not typed it). Typing in the box clears this; a typed name is never overwritten. */

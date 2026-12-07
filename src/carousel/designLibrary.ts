@@ -23,7 +23,7 @@ import type { WriteRequest } from './writerPrompt';
 import { layoutOptions, layoutOptionsFor } from './layoutMap';
 import { retryKeepsWords } from './retryGuard';
 import { IMAGE_LAYOUT_IDS, hasEnoughPictures, imageSlotsOf, imagesNeeded, isImageKey, picOrientation, pictureLayoutCap, type PicInfo } from './layouts/images';
-import { pictureUseOf, pinnedPicture, placeImages, usedIds } from './imagePlace';
+import { pictureUseOf, pinnedPicture, placeImages, tallPictureRule, usedIds } from './imagePlace';
 import { coverKeyOf, styleIdOf, flavourPass, type FlavourKept, type FlavourSwap } from './flavour';
 import { settleScrim } from './scrim';
 import { FACE_COVER, faceCheckProblem, faceCoverOf, facesOf } from './faceFind';
@@ -2177,6 +2177,8 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
   }
 
   const rotate = (list: SlideSpec[] = specs) => deckRotation(list, look, style);
+  // Round BY (R1): the tall pictures a slide refused because they were drawn under 22% of the width (the photo-shape step or the final placement): each may get its own picture slide
+  const tallRefused = new Set<string>();
   const ctaCtx: CtaCtx = { handle, text: req.text };
   // The closing is never a reason for a second writer call: a closing that breaks the rule is settled by the code below (dropInventedButtons, settleClosing).
   const drawAll = async (only?: Set<number>, prev?: Map<number, Drawn>) => {
@@ -2209,6 +2211,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
         });
         if (!small.length) break;
         const before = specs.map((s) => usedIds(s.fields).join(','));
+        small.forEach((k) => usedIds(specs[k].fields).forEach((id) => { const p = look.images!.find((q) => q.id === id); if (p && isTallShot(p)) tallRefused.add(id); }));
         specs = specs.map((s, k) => (small.includes(k) ? { ...s, refuseTall: true } : s));
         specs = placeImages(specs, rot.variants, look.images);
         for (let i = 0; i < specs.length; i++) if (usedIds(specs[i].fields).join(',') !== before[i] && (!only || only.has(i))) await drawAt(i);
@@ -2235,6 +2238,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     specs = sh.specs;
     pictureSwaps.push(...sh.swaps);
     shapeRows = sh.rows;
+    shapeRows.filter((r) => r.why.startsWith('removed')).forEach((r) => tallRefused.add(r.picture));
   }
   // Round Q: a picture still unused gets a second chance (pictureRescue.ts)
   let rescueRows: RescueRow[] = [];
@@ -2370,6 +2374,28 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
       if (ps.added.length) {
         specs = ps.specs;
         photoSlidesAdded = ps.added;
+        ({ out: drawn, rot } = await drawAll());
+      }
+    }
+  }
+  // Round BY (R1): a tall picture that no slide can show at 22% of its width with every word kept, and that no later step placed, gets its own picture slide (photo-full, no text),
+  // past the number of slides asked for when needed, never past the platform's cap or 10. A screenshot too: it is shown whole, with no text over it. No model call.
+  if (!own && look.images?.length && tallPictureRule.on && tallRefused.size) {
+    const usedNow = new Set(specs.flatMap((s) => usedIds(s.fields)));
+    const only = [...tallRefused].filter((id) => !usedNow.has(id));
+    const cap = Math.min(req.slidesMax ?? hi, SLIDES_MAX, hi);
+    if (only.length && cap > specs.length) {
+      const ps = await addPhotoSlides(specs, look.images, cap - specs.length, style, async (sp, i, deck) => {
+        const rc = deckRotation(deck, look, style).cuts[i];
+        const d = await drawOne(sp, 0, style, { handle, index: i, total: deck.length, cut: rc.cut, invert: rc.invert, density: 'normal', ground: rc.ground });
+        return d.built && !d.problems.length ? d.built.images ?? [] : null;
+      }, { only, tall: true });
+      if (ps.added.length) {
+        specs = ps.specs;
+        // the photo slides added before move down by the new ones put in front of them
+        const at = ps.added.map((x) => x.slide).sort((x, y) => x - y);
+        const moved = (s: number) => at.reduce((x, q) => (q <= x ? x + 1 : x), s);
+        photoSlidesAdded = [...photoSlidesAdded.map((x) => ({ ...x, slide: moved(x.slide) })), ...ps.added.map((a) => ({ ...a, why: `a tall picture no slide could show at 22% of the slide's width with every word kept; ${a.why}` }))];
         ({ out: drawn, rot } = await drawAll());
       }
     }

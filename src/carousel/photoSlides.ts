@@ -12,7 +12,7 @@ import { usedIds } from './imagePlace';
 import { nameScore, slideText } from './pictureNames';
 import { isScreenshot, makeRef, picAspect, picOrientation, type PicInfo } from './layouts/images';
 import { PHOTO_ONLY_COUNT, isPhotoOnly, photoCells, type PhotoOnlyId } from './layouts/photoOnly';
-import { photoFitOf, type DrawnPicture } from './photoShape';
+import { TALL_SHOT_MIN, photoFitOf, type DrawnPicture } from './photoShape';
 import { PHOTO_CROP_BUDGET } from './layouts/pictureFit';
 import type { LayoutStyle } from './layouts';
 
@@ -38,7 +38,7 @@ export interface PhotoSlideAdded {
 }
 interface Option { layout: PhotoOnlyId; pics: PicInfo[]; share: number }
 /** The plan of one photo slide for these photos, measured: null when a cell crops over the budget or covers less than 90% of its share of the photo area. */
-export function measureOption(layout: PhotoOnlyId, pics: PicInfo[], st: LayoutStyle): Option | null {
+export function measureOption(layout: PhotoOnlyId, pics: PicInfo[], st: LayoutStyle, fillMin = PHOTO_CELL_FILL): Option | null {
   const [lo, hi] = PHOTO_ONLY_COUNT[layout];
   if (pics.length < lo || pics.length > hi) return null;
   const cells = photoCells(layout, pics.map(picAspect), st);
@@ -49,13 +49,13 @@ export function measureOption(layout: PhotoOnlyId, pics: PicInfo[], st: LayoutSt
     const a = picAspect(pics[i]), c = cell.w / cell.h;
     const crop = c > a ? 1 - a / c : 1 - c / a;
     if (crop > PHOTO_CROP_BUDGET + 1e-6) return null;
-    if ((cell.w * cell.h) / (box.w * box.h) < PHOTO_CELL_FILL) return null;
+    if ((cell.w * cell.h) / (box.w * box.h) < fillMin) return null;
     share += (cell.w * cell.h) / SLIDE;
   }
   return { layout, pics, share };
 }
 /** The best set of photo slides for the photos left, at most `spare` slides: the most photos, then the fewest slides, then the largest photos. Photos of one shape go together, in upload order. */
-export function choosePhotoSlides(left: PicInfo[], spare: number, st: LayoutStyle): Option[] {
+export function choosePhotoSlides(left: PicInfo[], spare: number, st: LayoutStyle, fillMin = PHOTO_CELL_FILL): Option[] {
   if (spare <= 0 || !left.length) return [];
   const groups: PicInfo[][] = [];
   for (const p of left) {
@@ -73,7 +73,7 @@ export function choosePhotoSlides(left: PicInfo[], spare: number, st: LayoutStyl
       if (!g.length) return;
       for (const layout of ['photo-full', 'photo-pair', 'photo-quad'] as PhotoOnlyId[]) {
         for (let k = PHOTO_ONLY_COUNT[layout][0]; k <= Math.min(PHOTO_ONLY_COUNT[layout][1], g.length); k++) {
-          const o = measureOption(layout, g.slice(0, k), st);
+          const o = measureOption(layout, g.slice(0, k), st, fillMin);
           if (o) search(rest.map((x, j) => (j === gi ? x.slice(k) : x)), slides - 1, [...plan, o]);
         }
       }
@@ -113,7 +113,7 @@ export function photoSlideGaps(specs: SlideSpec[], opts: Option[], names: (p: Pi
 /** A photo slide's spec: only the pictures (no text field), kept where the code put them (the placement and the passes leave it alone). */
 export const photoSlideSpec = (o: { layout: PhotoOnlyId; pics: PicInfo[] }): SlideSpec => ({
   layout: o.layout,
-  fields: Object.fromEntries(o.pics.map((p, i) => [KEYS[i], makeRef({ id: p.id, w: p.width, h: p.height, photo: true })])),
+  fields: Object.fromEntries(o.pics.map((p, i) => [KEYS[i], makeRef({ id: p.id, w: p.width, h: p.height, photo: !isScreenshot(p) })])),
   accents: [],
   shaped: o.pics[0].id,
   photoSlide: true,
@@ -123,12 +123,12 @@ export type PhotoDraw = (sp: SlideSpec, i: number, deck: SlideSpec[]) => Promise
  * Adds the photo slides to a deck. `spare` is how many slides may be added; `draw` draws a slide of the new deck (its pictures as drawn, or null): a slide whose photo the drawing shows whole
  * or cropped over the budget is not added (its photos stay unused). The person's own words are never touched; the closing stays last.
  */
-export async function addPhotoSlides(specs: SlideSpec[], pics: PicInfo[], spare: number, st: LayoutStyle, draw: PhotoDraw, opts: { beforeClosing?: boolean; only?: string[] } = {}): Promise<{ specs: SlideSpec[]; added: PhotoSlideAdded[] }> {
+export async function addPhotoSlides(specs: SlideSpec[], pics: PicInfo[], spare: number, st: LayoutStyle, draw: PhotoDraw, opts: { beforeClosing?: boolean; only?: string[]; /** Round BY: the `only` pictures are tall pictures no slide could show at 22% of its width: a screenshot is allowed, each goes alone on a photo-full slide (it cannot cover 90% of the area), and it may be drawn whole there, at 22% of the width or more. */ tall?: boolean } = {}): Promise<{ specs: SlideSpec[]; added: PhotoSlideAdded[] }> {
   const used = new Set(specs.flatMap((s) => usedIds(s.fields)));
-  const photos = pics.filter((p) => !isScreenshot(p));
+  const photos = pics.filter((p) => !isScreenshot(p) || (opts.tall && !!opts.only?.includes(p.id)));
   const left = photos.filter((p) => !used.has(p.id) && (!opts.only || opts.only.includes(p.id)));
   const nameOf = (p: PicInfo) => p.label?.trim() || `picture ${pics.indexOf(p) + 1}`;
-  let chosen = choosePhotoSlides(left, Math.min(spare, SLIDES_MAX - specs.length), st);
+  let chosen = opts.tall ? left.slice(0, Math.max(0, Math.min(spare, SLIDES_MAX - specs.length))).map((p) => ({ layout: 'photo-full' as PhotoOnlyId, pics: [p], share: 0 })) : choosePhotoSlides(left, Math.min(spare, SLIDES_MAX - specs.length), st);
   for (let guard = 0; guard < 4 && chosen.length; guard++) {
     const gaps = photoSlideGaps(specs, chosen, nameOf, opts.beforeClosing);
     // insert from the last gap back, so earlier gaps keep their place; photo slides in one gap keep their order
@@ -141,7 +141,7 @@ export async function addPhotoSlides(specs: SlideSpec[], pics: PicInfo[], spare:
       const at = deck.findIndex((s) => s.photoSlide && s.shaped === x.o.pics[0].id && usedIds(s.fields).join() === x.o.pics.map((p) => p.id).join());
       const imgs = await draw(deck[at], at, deck);
       const fits = x.o.pics.map((p) => photoFitOf(imgs ?? undefined, p.id, x.o.layout, 0));
-      if (!imgs || fits.some((f) => !f || f.whole || f.crop > PHOTO_CROP_BUDGET + 1e-6)) { bad.push(x.o); continue; }
+      if (!imgs || fits.some((f) => !f || (opts.tall ? f.widthShare < TALL_SHOT_MIN : f.whole || f.crop > PHOTO_CROP_BUDGET + 1e-6))) { bad.push(x.o); continue; }
       added.push({ slide: at + 1, layout: x.o.layout, pictures: x.o.pics.map((p) => p.id), names: x.o.pics.map(nameOf), shares: fits.map((f) => f!.slideShare), crops: fits.map((f) => f!.crop), why: x.g.why });
     }
     if (!bad.length) return { specs: deck, added: added.sort((a, b) => a.slide - b.slide) };

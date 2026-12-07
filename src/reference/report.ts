@@ -94,6 +94,22 @@ export function withoutListNumerals(layers: unknown[]): unknown[] {
   if (ns.length < 2 || !ns.every((n, k) => n === k + 1)) return layers;
   return ls.filter((l) => !num(l));
 }
+/**
+ * Round BY: each photo of the project as the code saw it when it made the deck: its number, size, the screenshot-or-photo reading (from its pixels when it was added, or the person's switch;
+ * a picture with no reading counts as a screenshot) and its name, typed or automatic. Report (17) could not say why a PNG screenshot was placed as a photo: this says it.
+ */
+export function pictureReadingsOf(photos: { id: string; kind?: string; width: number; height: number; content?: 'screenshot' | 'photo'; contentSwitched?: true; label?: string; labelAuto?: boolean }[]) {
+  return photos.filter((p) => p.kind === undefined || p.kind === 'photo').map((p, i) => ({
+    picture: i + 1,
+    id: p.id,
+    width: p.width,
+    height: p.height,
+    reading: contentOr(p.content),
+    readFrom: p.content === undefined ? 'no reading (treated as a screenshot)' : p.contentSwitched ? 'switched by you' : 'its pixels',
+    name: p.label?.trim() ? p.label.trim() : null,
+    nameFrom: p.label?.trim() ? (p.labelAuto ? 'automatic' : 'typed') : null,
+  }));
+}
 /** Fields that are not words of the text: a button (an action, checked by the closing rule), numerals and positions, pictures, the accent list. */
 const NOT_WORDS = new Set(['button', 'button1', 'button2', 'step', 'num', 'numeral', 'number', 'numbers', 'position', 'bar', 'accent', 'url', 'brand', 'current']);
 /**
@@ -159,6 +175,8 @@ export async function buildReport(o: ReportOptions): Promise<{ json: string; com
     pictures: o.doc.designed?.library?.plan?.specs ? pictureUseOf(o.doc.designed.library.plan.specs, (o.doc.photos ?? []).filter((p) => p.kind === 'photo').map((p) => ({ id: p.id, width: p.width, height: p.height, content: contentOr(p.content) }))) : null,
     /** Round 12: every visible word of every slide compared with the source text (measure only, nothing is changed). */
     wordingCheck: { ...wordingCheckOf(o.doc.topic ?? '', composed.slides.map((s) => visibleTextOf(withoutListNumerals((s as unknown as { plan?: { layers?: unknown[] } }).plan?.layers ?? [])))), fieldsNotInSource: o.doc.designed?.library?.plan?.specs ? fieldsNotInSourceOf(o.doc.topic ?? '', o.doc.designed.library.plan.specs as { fields: Record<string, unknown> }[]) : [] },
+    /** Round BY: each picture as the code saw it: its size, whether it was read as a screenshot or a photo (and whether the person switched that), and its name (typed or automatic). */
+    pictureReadings: pictureReadingsOf(o.doc.photos ?? []),
     /** Round M: the sentences of the text that are on no slide (a sentence is on a slide when 80% of its words are on one slide, in order). */
     sourceNotOnSlides: (({ total: _t, ...r }) => r)(sourceNotOnSlidesOf(o.doc.topic ?? '', composed.slides.map((s) => visibleTextOf((s as unknown as { plan?: { layers?: unknown[] } }).plan?.layers ?? [])))),
     routeReason: o.doc.route?.reason ?? (o.doc.designed ? 'Designed slides are present (the route was not recorded).' : 'No route was recorded for this project: the style templates are assumed to have filled the slides.'),

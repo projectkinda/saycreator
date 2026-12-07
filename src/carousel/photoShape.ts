@@ -5,7 +5,7 @@
 // rule; a slide whose picture or layout the person chose is never changed.
 import type { Look } from './designed';
 import type { SlideSpec } from './designLibrary';
-import { TALL_SHOT_SMALL, withoutImages } from './imagePlace';
+import { TALL_SHOT_SMALL, tallPicture, withoutImages } from './imagePlace';
 import { fieldsFor, keepsText, type PictureSwap } from './picturePass';
 import { containRect, coverLoss, needsContain, PHOTO_CROP_BUDGET, SHARP_WHOLE_SHARE } from './layouts/pictureFit';
 import { TEXT_OVER_PICTURE, hasEnoughPictures, imageSlotsOf, imagesNeeded, isScreenshot, makeRef, parseRef, type PicInfo } from './layouts/images';
@@ -29,7 +29,7 @@ export const TALL_SHOT_MIN = 0.22;
 /** Round N part 4: the layouts a slide with a tall screenshot may move to (the measurement decides; never a layout with text over the picture). */
 export const TALL_SHOT_TARGETS = ['phone-frame', 'split-half', 'list-beside-picture', 'art-side-text', 'headline-body-image', 'photo-full-caption', 'cover-art', 'photo-cover', 'portrait-closing'];
 /** Round N part 4: is this picture a tall screenshot? */
-export const isTallShot = (p: { width: number; height: number; content?: string }): boolean => isScreenshot(p) && p.width / p.height <= TALL_SHOT_ASPECT;
+export const isTallShot = (p: { width: number; height: number; content?: string }): boolean => tallPicture(p);
 /** Round N part 4: is the picture `id` drawn under 22% of the slide's width among a built slide's pictures? */
 export const tallShotTooSmall = (images: DrawnPicture[] | undefined, id: string): boolean => {
   const fit = photoFitOf(images, id, '', 0);
@@ -117,7 +117,7 @@ export async function shapePass(specs0: SlideSpec[], look: Look, draw: ShapeDraw
     const im0 = await draw(sp, i, v0, specs);
     const before = im0 ? photoFitOf(im0, pic.id, sp.layout, v0) : null;
     if (!before) return null;
-    if (before.widthShare >= TALL_SHOT_MIN && !TALL_SHOT_SMALL.includes(sp.layout)) return { slide: i + 1, picture: pic.id, before, after: before, why: `kept: the tall screenshot is drawn at ${Math.round(before.widthShare * 100)}% of the slide's width` };
+    if (before.widthShare >= TALL_SHOT_MIN && !TALL_SHOT_SMALL.includes(sp.layout)) return { slide: i + 1, picture: pic.id, before, after: before, why: `kept: the tall ${isScreenshot(pic) ? 'screenshot' : 'picture'} is drawn at ${Math.round(before.widthShare * 100)}% of the slide's width` };
     const base: SlideSpec = { ...sp, fields: withoutImages(sp.fields) as Fields };
     const look1: Look = { ...look, images: [pic], hasPhoto: true };
     let pick: { fit: PhotoFit; spec: SlideSpec } | null = null;
@@ -139,18 +139,19 @@ export async function shapePass(specs0: SlideSpec[], look: Look, draw: ShapeDraw
         if (fit && fit.widthShare >= TALL_SHOT_MIN && (!pick || fit.widthShare > pick.fit.widthShare)) pick = { fit, spec };
       }
     }
-    const was = `the tall screenshot was drawn at ${Math.round(before.widthShare * 100)}% of the slide's width in "${sp.layout}"`;
+    const what = isScreenshot(pic) ? 'screenshot' : 'picture';
+    const was = `the tall ${what} was drawn at ${Math.round(before.widthShare * 100)}% of the slide's width in "${sp.layout}"`;
     moved.push(i);
     if (pick) {
       const p = pick;
       movedTo[p.spec.layout] = (movedTo[p.spec.layout] ?? 0) + 1;
       const why = `${was}; "${p.spec.layout}" draws it at ${Math.round(p.fit.widthShare * 100)}%, every word kept`;
-      swaps.push({ slide: i + 1, from: sp.layout, to: p.spec.layout, why: 'tall screenshot: ' + why });
+      swaps.push({ slide: i + 1, from: sp.layout, to: p.spec.layout, why: `tall ${what}: ` + why });
       specs = specs.map((s, k) => (k === i ? p.spec : s));
       return { slide: i + 1, picture: pic.id, before, after: p.fit, why: 'moved: ' + why };
     }
     const why = `${was}, and no layout that keeps every word draws it at 22% or more: the slide keeps its text-only form`;
-    swaps.push({ slide: i + 1, from: sp.layout, to: sp.layout, why: 'tall screenshot: ' + why });
+    swaps.push({ slide: i + 1, from: sp.layout, to: sp.layout, why: `tall ${what}: ` + why });
     specs = specs.map((s, k) => (k === i ? { ...base, shaped: SHAPED_NONE } : s));
     return { slide: i + 1, picture: pic.id, before, after: { ...before, slotShare: 0, slideShare: 0, widthShare: 0 }, why: 'removed: ' + why };
   };
@@ -164,8 +165,11 @@ export async function shapePass(specs0: SlideSpec[], look: Look, draw: ShapeDraw
     const pic = ref ? pics.find((p) => p.id === ref.id) : undefined;
     if (ref && pic && isTallShot(pic) && ref.z <= 1) {
       const t = await tallShot(i, sp, pic, String(sp.fields[slots[0].field]));
-      if (t) rows.push(t);
-      continue;
+      // Round BY: a tall PHOTO drawn at 22% of the width or more goes on to the photo rule below (which may show it larger, never under 22%); a screenshot stops here as before
+      if (!(t && !isScreenshot(pic) && t.after === t.before)) {
+        if (t) rows.push(t);
+        continue;
+      }
     }
     if (!ref || !pic || isScreenshot(pic) || !ref.photo || ref.z > 1) continue;
     const rot0 = rotate(specs);
@@ -205,6 +209,8 @@ export async function shapePass(specs0: SlideSpec[], look: Look, draw: ShapeDraw
         const im = await draw(spec, i, v, trial.map((s, k) => (k === i ? spec : s)));
         const fit = im ? photoFitOf(im, pic.id, to, v) : null;
         if (!fit || (fit.crop > PHOTO_CROP_BUDGET + 1e-6 && !fit.filled)) continue;
+        // Round BY: a tall photo is never moved to where it is drawn under 22% of the slide's width
+        if (isTallShot(pic) && fit.widthShare < TALL_SHOT_MIN) continue;
         cands.push({ fit, spec });
       }
     }
