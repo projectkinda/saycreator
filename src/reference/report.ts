@@ -82,6 +82,18 @@ export function wordingCheckOf(source: string, slideTexts: string[]): { totalWor
   });
   return { totalWords: total, matchPercent: total && have.size ? Math.round((match / total) * 1000) / 10 : null, wordsNotInSource: notIn, slidesWithChangedWording: changed, perSlide };
 }
+/**
+ * Round BX: a slide's layers without the numbers a list layout draws itself (numbered-list, stepper, numbered-stagger ... number their rows 1, 2, 3): the text layers that hold only a number,
+ * when those numbers on the slide are exactly 1 to n (two at least). They are the layout's marks, not words of the writer, so the wording check no longer lists them ("2" and "4" were listed as
+ * words not in the text). A number the writer wrote (a lone "41", a step's own number, a list whose numbers are not 1 to n) is still read.
+ */
+export function withoutListNumerals(layers: unknown[]): unknown[] {
+  const ls = layers as { kind?: string; text?: string; visible?: boolean }[];
+  const num = (l: { kind?: string; text?: string; visible?: boolean }) => l.kind === 'text' && l.visible !== false && /^\d{1,2}$/.test((l.text ?? '').trim());
+  const ns = ls.filter(num).map((l) => Number((l.text ?? '').trim())).sort((a, b) => a - b);
+  if (ns.length < 2 || !ns.every((n, k) => n === k + 1)) return layers;
+  return ls.filter((l) => !num(l));
+}
 /** Fields that are not words of the text: a button (an action, checked by the closing rule), numerals and positions, pictures, the accent list. */
 const NOT_WORDS = new Set(['button', 'button1', 'button2', 'step', 'num', 'numeral', 'number', 'numbers', 'position', 'bar', 'accent', 'url', 'brand', 'current']);
 /**
@@ -146,7 +158,7 @@ export async function buildReport(o: ReportOptions): Promise<{ json: string; com
     /** Round 13: the project's pictures and what became of them in the final deck. */
     pictures: o.doc.designed?.library?.plan?.specs ? pictureUseOf(o.doc.designed.library.plan.specs, (o.doc.photos ?? []).filter((p) => p.kind === 'photo').map((p) => ({ id: p.id, width: p.width, height: p.height, content: contentOr(p.content) }))) : null,
     /** Round 12: every visible word of every slide compared with the source text (measure only, nothing is changed). */
-    wordingCheck: { ...wordingCheckOf(o.doc.topic ?? '', composed.slides.map((s) => visibleTextOf((s as unknown as { plan?: { layers?: unknown[] } }).plan?.layers ?? []))), fieldsNotInSource: o.doc.designed?.library?.plan?.specs ? fieldsNotInSourceOf(o.doc.topic ?? '', o.doc.designed.library.plan.specs as { fields: Record<string, unknown> }[]) : [] },
+    wordingCheck: { ...wordingCheckOf(o.doc.topic ?? '', composed.slides.map((s) => visibleTextOf(withoutListNumerals((s as unknown as { plan?: { layers?: unknown[] } }).plan?.layers ?? [])))), fieldsNotInSource: o.doc.designed?.library?.plan?.specs ? fieldsNotInSourceOf(o.doc.topic ?? '', o.doc.designed.library.plan.specs as { fields: Record<string, unknown> }[]) : [] },
     /** Round M: the sentences of the text that are on no slide (a sentence is on a slide when 80% of its words are on one slide, in order). */
     sourceNotOnSlides: (({ total: _t, ...r }) => r)(sourceNotOnSlidesOf(o.doc.topic ?? '', composed.slides.map((s) => visibleTextOf((s as unknown as { plan?: { layers?: unknown[] } }).plan?.layers ?? [])))),
     routeReason: o.doc.route?.reason ?? (o.doc.designed ? 'Designed slides are present (the route was not recorded).' : 'No route was recorded for this project: the style templates are assumed to have filled the slides.'),
