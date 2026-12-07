@@ -30,6 +30,7 @@ import { FACE_COVER, faceCheckProblem, faceCoverOf, facesOf } from './faceFind';
 import { SLOT_FILL_LAYOUTS } from './layouts/fillSlide';
 import { keepListNumbers } from './listNumbers';
 import { splitRepeatedHeadlines } from './headlineRepeat';
+import { bulletWhenTitleNamesFirst } from './listTitle';
 import { dedupeClosing } from './closingRepeat';
 import { parseRef } from './layouts/images';
 import { pictureReadable } from './layouts/pictureFit';
@@ -908,14 +909,16 @@ export function trimProse(specs: SlideSpec[]): { specs: SlideSpec[]; trims: Trim
   return { specs: out, trims };
 }
 /**
- * Round BX: the pass for a written deck: a headline that is a piece of the one-sentence text under it shows the sentence once, in its order (headlineRepeat.ts). Each change is a trim, said
- * in plain words in the deck's notes.
+ * Round BX: the two passes for a written deck: a headline that is a piece of the one-sentence text under it shows the sentence once, in its order (headlineRepeat.ts); a numbered list whose
+ * title already names the first item of the text's list is drawn as a bullet list, the same words (listTitle.ts). Each change is a trim, said in plain words in the deck's notes.
  */
-export function bxPasses(specs: SlideSpec[], _text: string): { specs: SlideSpec[]; trims: Trim[] } {
+export function bxPasses(specs: SlideSpec[], text: string): { specs: SlideSpec[]; trims: Trim[] } {
   const trims: Trim[] = [];
   const hs = splitRepeatedHeadlines(specs);
   for (const c of hs.changed) trims.push({ slide: c.slide, field: 'headline in text', from: c.headline, to: `the headline "${c.newHeadline}" and under it "${c.newText}"`, max: 0 });
-  return { specs: hs.specs, trims };
+  const lt = bulletWhenTitleNamesFirst(hs.specs, text);
+  for (const c of lt.changed) trims.push({ slide: c.slide, field: 'list title names first', from: c.title, to: `${c.from} became bullet-list`, max: 0 });
+  return { specs: lt.specs, trims };
 }
 export function dropRepeats(specs: SlideSpec[]): { specs: SlideSpec[]; trims: Trim[] } {
   const trims: Trim[] = [];
@@ -1260,6 +1263,7 @@ export function trimNote(t: Trim): string {
   if (t.field === 'invented button') return `slide ${t.slide}: the button "${t.from}" is not your words (${t.to.split(';')[0]}), so the code left it out:${t.to.split(';').slice(1).join(';')}.`;
   if (t.field === 'closing sub line') return `slide ${t.slide}: the line under the closing headline, "${t.from}", uses words that are not in the text, so the code left it out (an offer or promise is never invented).`;
   if (t.field === 'headline in text') return `slide ${t.slide}: the headline "${t.from}" repeated words of the sentence under it, so the code shows your sentence once, in its order: ${t.to}.`;
+  if (t.field === 'list title names first') return `slide ${t.slide}: the title "${t.from}" already names the first of the list in your text, so numbering the items from 1 would put the second one first; the code shows the same list with dots instead of numbers (${t.to}).`;
   if (t.to.startsWith('(removed')) return `slide ${t.slide}: ${t.field} "${t.from}" repeats the headline, so the code left it out.`;
   if (t.field === 'button') return `slide ${t.slide}: the button "${t.from}" is not an action phrase (verb first, 2 to 4 words), so the code left it out: ${t.to}.`;
   return `slide ${t.slide}: ${t.field} "${t.from}" is ${t.from.length} characters, over its limit of ${t.max}: trimmed to "${t.to}" at a word boundary by the code (no retry call).`;
@@ -2128,6 +2132,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     specs = re.specs;
     tr.trims.push(...re.trims);
     // Round BX: a headline that is a piece of the sentence under it: the sentence is shown once, in its order (headlineRepeat.ts)
+    // and a numbered list whose title already names the first item of the text's list is drawn with dots (listTitle.ts)
     const bx = bxPasses(specs, req.text);
     specs = bx.specs;
     tr.trims.push(...bx.trims);
@@ -2324,7 +2329,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
       const ln = keepListNumbers(specs, req.text);
       specs = ln.specs;
       tr.trims.push(...ln.trims);
-      // Round BX: a redone slide gets the headline-repeat pass too (for a written deck; the trims of the slides already done are not repeated: the pass changes nothing there)
+      // Round BX: a redone slide gets the headline-repeat and list-title passes too (for a written deck; the trims of the slides already done are not repeated: the passes change nothing there)
       if (!own) {
         const bx = bxPasses(specs, req.text);
         specs = bx.specs;
