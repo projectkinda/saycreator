@@ -419,7 +419,9 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
     plan(f, v, st, cx) {
       const img = imageOf(f.image);
       // no picture: the text-only form is a statement on a card
-      if (!img) return layoutDef('statement-card')!.plan({ headline: str(f, 'headline'), ...(str(f, 'subtitle') ? { caption: str(f, 'subtitle') } : {}) }, v, st, cx);
+      // (Round BX: every text-only form that sets its own highlight (statement, statement-card, split-text) is given the writer's accent; without it, it marked the headline's last word:
+      // "year" instead of "1,52,618 minutes". The forms that do not set one (prose, headline-card, numbered-list) get it from the build, as before.)
+      if (!img) return layoutDef('statement-card')!.plan({ headline: str(f, 'headline'), ...(str(f, 'subtitle') ? { caption: str(f, 'subtitle') } : {}), ...(f.accent !== undefined ? { accent: f.accent } : {}) }, v, st, cx);
       const sub = str(f, 'subtitle');
       const texts = (t: Draw) => {
         t.text('title', str(f, 'headline'), { size: 112, max: 150, weight: 800, font: 'h', lines: str(f, 'headline').length > 60 ? 4 : 3, min: 72, lh: 1.02, gap: sub ? 24 : 44 });
@@ -670,7 +672,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
       const head = str(f, 'headline');
       const line = str(f, 'line');
       // no picture: the text-only form is a statement (the line is its caption)
-      if (!img) return layoutDef('statement')!.plan({ headline: head, ...(line ? { caption: line } : {}) }, v, st, cx);
+      if (!img) return layoutDef('statement')!.plan({ headline: head, ...(line ? { caption: line } : {}), ...(f.accent !== undefined ? { accent: f.accent } : {}) }, v, st, cx);
       // Round 16: with 12 words or fewer the caption headline is at least 64 px and the body at least 40 px (never under 32); the caption panel grows, and the picture shrinks, to make room
       const short = `${head} ${line}`.split(/\s+/).filter(Boolean).length <= 12;
       const d = place(st, cx, 'top', (d) => {
@@ -718,7 +720,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
       const img = imageOf(f.image);
       const head = str(f, 'headline');
       const body = str(f, 'body');
-      if (!img) return layoutDef('split-text')!.plan({ headline: head, paragraph: body }, v, st, cx);
+      if (!img) return layoutDef('split-text')!.plan({ headline: head, paragraph: body, ...(f.accent !== undefined ? { accent: f.accent } : {}) }, v, st, cx);
       const slide = withAccent({ type: 'content', headline: head, body }, head, f, st);
       // a tall or portrait picture: a left or right half (655 x 1114: 50.0% of the slide); the headline takes the largest size at which it wraps to 5 lines or fewer in the text column.
       // Round AG: a photo whose words do not fit beside the half takes a narrower half (sideSplit) before it falls back to the top or bottom half below
@@ -755,7 +757,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
       const img = imageOf(f.image);
       const head = str(f, 'headline');
       const line = str(f, 'line');
-      if (!img) return layoutDef('statement')!.plan({ headline: head, ...(line ? { caption: line } : {}) }, v, st, cx);
+      if (!img) return layoutDef('statement')!.plan({ headline: head, ...(line ? { caption: line } : {}), ...(f.accent !== undefined ? { accent: f.accent } : {}) }, v, st, cx);
       const level = Math.max(0, Math.min(3, cx.scrim ?? 0));
       const ZONE_TOP = zoneTopOf(st);
       const d = place(st, cx, 'top', (d) => {
@@ -808,7 +810,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
       // no two pictures: the text-only form (the captions are kept as a paragraph, never dropped)
       if (!imgs[0] || !imgs[1]) {
         const cap = caps.filter(Boolean).join('. ');
-        return cap ? layoutDef('prose')!.plan({ heading: head, p1: cap }, v, st, cx) : layoutDef('statement')!.plan({ headline: head }, v, st, cx);
+        return cap ? layoutDef('prose')!.plan({ heading: head, p1: cap }, v, st, cx) : layoutDef('statement')!.plan({ headline: head, ...(f.accent !== undefined ? { accent: f.accent } : {}) }, v, st, cx);
       }
       const kinds = imgs.map((q) => shapeOf(q)?.kind);
       const tallBoth = kinds.every((k) => k === 'tall' || k === 'portrait');
@@ -860,7 +862,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
       const imgs = ['image', 'image2', 'image3', 'image4'].map((k) => imageOf(f[k])).filter(Boolean);
       const head = str(f, 'headline');
       const gline = str(f, 'line');
-      if (imgs.length < 3) return layoutDef('statement-card')!.plan({ headline: head, ...(gline ? { caption: gline } : {}) }, v, st, cx);
+      if (imgs.length < 3) return layoutDef('statement-card')!.plan({ headline: head, ...(gline ? { caption: gline } : {}), ...(f.accent !== undefined ? { accent: f.accent } : {}) }, v, st, cx);
       const slide = withAccent({ type: 'content', headline: head, body: gline }, head, f, st);
       const d = place(st, cx, 'center', (d) => {
         const headBlock = (t: Draw) => {
@@ -908,7 +910,7 @@ export const IMAGE_LAYOUTS: LayoutDef[] = [
       // only a tall or portrait picture goes in a phone: anything else is the text-only form
       // a phone holds a screenshot (0.62 wide or narrower): a wider picture takes the half-and-half layout instead (the same words, the same picture)
       if (img && sh && sh.kind === 'portrait' && sh.aspect > 0.62) return layoutDef('split-half')!.plan(f, v, st, cx);
-      if (!img || !sh || !(sh.kind === 'tall' || sh.kind === 'portrait')) return body ? layoutDef('split-text')!.plan({ headline: head, paragraph: body }, v, st, cx) : layoutDef('statement')!.plan({ headline: head }, v, st, cx);
+      if (!img || !sh || !(sh.kind === 'tall' || sh.kind === 'portrait')) return body ? layoutDef('split-text')!.plan({ headline: head, paragraph: body, ...(f.accent !== undefined ? { accent: f.accent } : {}) }, v, st, cx) : layoutDef('statement')!.plan({ headline: head, ...(f.accent !== undefined ? { accent: f.accent } : {}) }, v, st, cx);
       const slide = withAccent({ type: 'content', headline: head, body }, head, f, st);
       const d = place(st, cx, 'top', (d) => {
         const PW = 430, PH = 860, B = 14;
