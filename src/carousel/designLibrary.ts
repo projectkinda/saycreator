@@ -31,6 +31,7 @@ import { SLOT_FILL_LAYOUTS } from './layouts/fillSlide';
 import { keepListNumbers } from './listNumbers';
 import { splitRepeatedHeadlines } from './headlineRepeat';
 import { bulletWhenTitleNamesFirst } from './listTitle';
+import { keepPointingLines } from './pointingLine';
 import { dedupeClosing } from './closingRepeat';
 import { parseRef } from './layouts/images';
 import { pictureReadable } from './layouts/pictureFit';
@@ -918,7 +919,10 @@ export function bxPasses(specs: SlideSpec[], text: string): { specs: SlideSpec[]
   for (const c of hs.changed) trims.push({ slide: c.slide, field: 'headline in text', from: c.headline, to: `the headline "${c.newHeadline}" and under it "${c.newText}"`, max: 0 });
   const lt = bulletWhenTitleNamesFirst(hs.specs, text);
   for (const c of lt.changed) trims.push({ slide: c.slide, field: 'list title names first', from: c.title, to: `${c.from} became bullet-list`, max: 0 });
-  return { specs: lt.specs, trims };
+  // Round BY: a sentence that points back to the one before it ("That's my 2026 in one number.") goes under that sentence (pointingLine.ts)
+  const pl = keepPointingLines(lt.specs, text);
+  for (const m of pl.moves) trims.push({ slide: m.from, field: m.to === null ? 'pointing line kept' : 'pointing line', from: m.sentence, to: m.to === null ? m.before : `${m.to}|${m.before}`, max: 0 });
+  return { specs: pl.specs, trims };
 }
 export function dropRepeats(specs: SlideSpec[]): { specs: SlideSpec[]; trims: Trim[] } {
   const trims: Trim[] = [];
@@ -1262,6 +1266,8 @@ export function trimNote(t: Trim): string {
   if (t.field === 'emoji') return `slide ${t.slide}: the writer left out the ${t.from} of your text, so the code put it back after the same words: "${t.to}".`;
   if (t.field === 'invented button') return `slide ${t.slide}: the button "${t.from}" is not your words (${t.to.split(';')[0]}), so the code left it out:${t.to.split(';').slice(1).join(';')}.`;
   if (t.field === 'closing sub line') return `slide ${t.slide}: the line under the closing headline, "${t.from}", uses words that are not in the text, so the code left it out (an offer or promise is never invented).`;
+  if (t.field === 'pointing line') { const [to, ...b] = t.to.split('|'); return `slide ${t.slide}: "${t.from}" points back to the sentence before it in your text ("${b.join('|')}"), which is on slide ${to}, so the code put it under that sentence on slide ${to}, word for word.`; }
+  if (t.field === 'pointing line kept') return `slide ${t.slide}: "${t.from}" points back to the sentence before it in your text ("${t.to}"), which is on another slide; that slide has no free line it fits, so it stays where the writer put it.`;
   if (t.field === 'headline in text') return `slide ${t.slide}: the headline "${t.from}" repeated words of the sentence under it, so the code shows your sentence once, in its order: ${t.to}.`;
   if (t.field === 'list title names first') return `slide ${t.slide}: the title "${t.from}" already names the first of the list in your text, so numbering the items from 1 would put the second one first; the code shows the same list with dots instead of numbers (${t.to}).`;
   if (t.to.startsWith('(removed')) return `slide ${t.slide}: ${t.field} "${t.from}" repeats the headline, so the code left it out.`;
@@ -2337,7 +2343,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
       if (!own) {
         const bx = bxPasses(specs, req.text);
         specs = bx.specs;
-        tr.trims.push(...bx.trims);
+        tr.trims.push(...bx.trims.filter((x) => !tr.trims.some((y) => y.slide === x.slide && y.field === x.field && y.from === x.from && y.to === x.to)));
       }
       // Round AR: and the photo arrangements again (a redone or kept slide may now repeat its neighbour's)
       if (look.images?.length && photoVarietyRule.on) {
