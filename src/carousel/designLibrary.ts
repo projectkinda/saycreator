@@ -41,7 +41,7 @@ import { captionPass } from './captionMatch';
 import { heroPass, picturePass, screenshotPass, separatePictureRuns, type PictureSwap } from './picturePass';
 import { isTallShot, photoFitOf, shapePass, tallShotTooSmall, type ShapeRow } from './photoShape';
 import { goodHome, rescuePass, type RescueRow } from './pictureRescue';
-import { cutSentencesOf, fieldTexts, withField } from './sentenceRestore';
+import { cutSentencesOf, fieldTexts, onlyPiecesOf, splitAtCut, withField, wordsOf as cutWordsOf } from './sentenceRestore';
 import { cutLine } from './plainWords';
 import { BLEED_LAYOUT, BLEED_WHY, bleedPhotoRefusal } from './photoTopBleed';
 import { photoVarietyRule, varietyPass, type VarietyRow } from './photoVariety';
@@ -1980,7 +1980,17 @@ async function bleedRefusalOf(sp: SlideSpec, d: Drawn, look: Look): Promise<stri
   return bleedRefusal(d, src, (look.images ?? []).find((q) => q.id === id) as PicInfo | undefined);
 }
 /** Round AW: one sentence the writer cut short (its trailing clause dropped) and what the code did: put back in place, put back with the slide moved to `to`, or kept shortened. */
-export interface RestoreRow { slide: number; sentence: string; shown: string; result: 'restored' | 'moved' | 'kept'; layout: string; to?: string }
+export interface RestoreRow {
+  slide: number; sentence: string; shown: string; result: 'restored' | 'moved' | 'kept' | 'split'; layout: string; to?: string;
+  /** Round CA ('split'): the line of the slide that took the rest of the sentence; the next slide taken out (it only held the rest), or cleaned (its lines of the rest taken out), or the
+   * slide that still shows words of the rest (1-based, as at that step). */
+  line?: string; removed?: number; cleaned?: number; repeatOn?: number;
+}
+/** Round CA: a sentence cut in a picture slide's headline goes back in two lines of that slide (a switch the before/after comparison turns off; the app never does). */
+export const splitRule = { on: true };
+const SPLIT_HEADS = ['headline', 'title', 'heading', 'lead', 'statement'];
+/** The empty line under the headline that takes the rest of the sentence, in this order. */
+const SPLIT_LINES = ['body', 'paragraph', 'sub', 'subline', 'caption', 'line'];
 /** Round AW: the minimum text sizes a slide with a sentence put back must keep: title 48, body 44, the page chrome 36. */
 const RESTORE_MIN: Record<string, number> = { title: 48, body: 44, recurring: 36 };
 const underMinimum = (layers: unknown[]): boolean =>
@@ -1996,6 +2006,10 @@ export function restoreNote(r: RestoreRow): string {
   const head = `slide ${r.slide}: the writer cut the end of the sentence "${r.sentence}" (the slide showed "${r.shown}")`;
   if (r.result === 'restored') return `${head}; the code put the whole sentence back from your text, and it fits on the slide.`;
   if (r.result === 'moved') return `${head}; the whole sentence does not fit "${r.layout}", so the code put it back and moved the slide to "${r.to}", which shows every word.`;
+  if (r.result === 'split') {
+    const next = r.removed ? ` The next slide only held the rest of that sentence, so it was taken out.` : r.cleaned ? ` The lines of the next slide that repeated the rest of that sentence were taken out.` : r.repeatOn ? ` The next slide still shows words of the rest of that sentence: its layout needs them.` : '';
+    return `${head}; the whole sentence does not fit one line of "${r.layout}", so the code put it back on the same slide with the same picture: the words up to the break in the sentence stay at the top and the rest is in the line under them, every word kept.${next}`;
+  }
   return `${head}; the whole sentence does not fit this slide or any layout that keeps its words and its picture, so the slide keeps the shortened words and the sentence is listed under the slide count.`;
 }
 /**
@@ -2004,9 +2018,11 @@ export function restoreNote(r: RestoreRow): string {
  * under title 48, body 44 and chrome 36. Otherwise the slide moves to a layout that shows every word, gives its picture a good home and adds no repeat to the deck's rotation; with none,
  * it keeps the writer's shortened words and the row says so. `only`: the slides to look at (the ones a retry redid). No model call.
  */
-export async function applySentenceRestore(specs0: SlideSpec[], look: Look, style: LayoutStyle, handle: string, source: string, ctx?: CtaCtx, only?: Set<number>): Promise<{ specs: SlideSpec[]; rows: RestoreRow[] }> {
+export async function applySentenceRestore(specs0: SlideSpec[], look: Look, style: LayoutStyle, handle: string, source: string, ctx?: CtaCtx, only?: Set<number>): Promise<{ specs: SlideSpec[]; rows: RestoreRow[]; removed: number[] }> {
   let specs = specs0;
   const rows: RestoreRow[] = [];
+  // Round CA: the slides taken out (0-based, each as the deck was when it was taken out)
+  const removed: number[] = [];
   const pics = (look.images ?? []) as PicInfo[];
   // the slide drawn in its place in the deck (the pictures placed as the deck places them); null when it breaks a rule
   const drawIn = async (deck: SlideSpec[], i: number): Promise<{ built: Built; placed: SlideSpec } | null> => {
@@ -2035,6 +2051,49 @@ export async function applySentenceRestore(specs0: SlideSpec[], look: Look, styl
       specs = put(whole);
       rows.push({ ...base, result: 'restored' });
       continue;
+    }
+    // Round CA: on a slide with a picture, a sentence cut in its headline goes back on the same slide, same layout and picture: the headline keeps the words up to the cut (with the comma
+    // that ends that clause) and an empty line of the layout under it takes the rest, word for word. A next slide that holds only the rest of that sentence is taken out (with no new
+    // layout repeat); a next slide with other words too loses only the lines that repeat it, when its layout allows; otherwise it stays as it is and the note says so.
+    if (splitRule.on && usedIds(sp.fields).length && SPLIT_HEADS.includes(cut.key)) {
+      const cutWords = cutWordsOf(cut.shown).length;
+      const parts = splitAtCut(cut.sentence, cutWords);
+      const def = layoutDef(sp.layout);
+      const line = parts && def?.fields.find((f) => SPLIT_LINES.includes(f.name) && !f.image && !f.list && !String(sp.fields[f.name] ?? '').trim() && f.max >= parts.tail.length && (!f.maxWords || cutWordsOf(parts.tail).length <= f.maxWords));
+      if (parts && line) {
+        const headText = String(sp.fields[cut.key]).replace(cut.shown, parts.head);
+        const split: SlideSpec = { ...sp, fields: { ...withField(sp.fields, cut.key, headText), [line.name]: parts.tail } as Fields };
+        const deck = put(split);
+        // the next slide: only the rest of the sentence (taken out), or some lines of it (those lines taken out), or neither
+        const j = i + 1;
+        const nx = deck[j];
+        const nxFree = nx && j < deck.length - 1 && !only && !usedIds(nx.fields).length && !isCoverLayout(nx.layout) && !/^cta|closing/.test(nx.layout) && !nx.pin?.layout && !nx.photoSlide;
+        const tries: { deck: SlideSpec[]; removed?: number; cleaned?: number }[] = [];
+        if (nxFree && onlyPiecesOf(nx.fields, parts.tail) && deck.length - 1 >= SLIDE_RANGE.carousel[0]) tries.push({ deck: deck.filter((_, k) => k !== j), removed: j + 1 });
+        if (nxFree) {
+          const keep = Object.fromEntries(Object.entries(nx.fields).flatMap(([k, v]): [string, unknown][] => {
+            if (Array.isArray(v)) { const kept = v.filter((x) => !(typeof x === 'string' && onlyPiecesOf({ x }, parts.tail))); return [[k, kept]]; }
+            return typeof v === 'string' && onlyPiecesOf({ [k]: v }, parts.tail) ? [] : [[k, v]];
+          })) as Fields;
+          const changedNx = JSON.stringify(keep) !== JSON.stringify(nx.fields);
+          if (changedNx && fieldTexts(keep).length && validateSlideContent(nx.layout, keep).ok) tries.push({ deck: deck.map((s, k) => (k === j ? { ...nx, fields: keep } : s)), cleaned: j + 1 });
+        }
+        tries.push({ deck });
+        let done = false;
+        for (const t of tries) {
+          if (!(await drawIn(t.deck, i))) continue;
+          if (t.cleaned && !(await drawIn(t.deck, j))) continue;
+          specs = t.deck;
+          // the next slide still opens with words of the rest of the sentence: the note says they show twice
+          const first = nx ? fieldTexts(nx.fields)[0] : undefined;
+          const repeatOn = !t.removed && !t.cleaned && first && onlyPiecesOf({ [first.key]: first.text }, parts.tail) ? j + 1 : undefined;
+          rows.push({ ...base, shown: headText, result: 'split', line: line.name, ...(t.removed ? { removed: t.removed } : {}), ...(t.cleaned ? { cleaned: t.cleaned } : {}), ...(repeatOn ? { repeatOn } : {}) });
+          if (t.removed) removed.push(t.removed - 1);
+          done = true;
+          break;
+        }
+        if (done) continue;
+      }
     }
     // another layout: never for the cover, the closing, a layout or picture the person chose, or a slide with several pictures
     let moved: SlideSpec | null = null;
@@ -2071,7 +2130,7 @@ export async function applySentenceRestore(specs0: SlideSpec[], look: Look, styl
       rows.push({ ...base, result: 'moved', to: moved.layout });
     } else rows.push({ ...base, result: 'kept' });
   }
-  return { specs, rows };
+  return { specs, rows, removed };
 }
 export interface OwnScript { title: string; specs: SlideSpec[]; script: CarouselScript; /** Per slide: 'simple' = the simple (prose) layout because the text is long; 'kept' = no layout fits, the words are kept and the slide is drawn with the style's template. */ marks?: ('simple' | 'kept' | null)[] }
 export async function designLibraryDeck(req: WriteRequest, look: Look, handle: string, p: WriteProvider, signal: AbortSignal, onPhase: (ph: 'writing' | 'retrying') => void = () => undefined, own?: OwnScript): Promise<GenerateResult & { designed: Designed }> {
@@ -2255,6 +2314,16 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     const sr = await applySentenceRestore(specs, look, style, handle, req.text, ctaCtx);
     specs = sr.specs;
     restoreRows = sr.rows;
+    // Round CA: a slide taken out (it only held the rest of a sentence now on the slide before): what the steps before said of it goes, and the slide numbers after it move up by one
+    for (const k of sr.removed) {
+      const at = k + 1;
+      const renum = (n: number) => (n > at ? n - 1 : n);
+      tr.trims = tr.trims.filter((t) => t.slide !== at).map((t) => ({ ...t, slide: renum(t.slide) }));
+      pictureSwaps = pictureSwaps.filter((p) => p.slide !== at).map((p) => ({ ...p, slide: renum(p.slide) }));
+      for (const a of [suggested.cut, suggested.invert, suggested.density] as unknown[][]) a.splice(k, 1);
+      const notes = accentNotes.filter((x) => !x.startsWith(`slide ${at}:`)).map((x) => x.replace(/^slide (\d+):/, (_, d) => `slide ${renum(Number(d))}:`));
+      accentNotes.splice(0, accentNotes.length, ...notes);
+    }
   }
   // Round N: a photo goes where it looks good: how much of its slot it fills and how much a crop cuts, measured on the slide as drawn (photoShape.ts), no model call
   let shapeRows: ShapeRow[] = [];
@@ -2615,7 +2684,7 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
   const pictureUse: LibraryReport['pictureUse'] = look.images?.length ? pictureUseOf(specs, look.images) : undefined;
   // Round AW: the slide numbers of the final deck (photo slides added after the passes move the slides after them)
   // (Round AW part 2: a slide the restore moved and a later photo step moved again is named in the layout it ends up in: the note says where the whole sentence is shown)
-  restoreRows = restoreRows.map((r) => { const k = specs.findIndex((s) => fieldTexts(s.fields).some((f) => f.text.includes(r.result === 'kept' ? r.shown : r.sentence))); return k >= 0 ? { ...r, slide: k + 1, ...(r.result === 'moved' ? { to: specs[k].layout } : {}) } : r; });
+  restoreRows = restoreRows.map((r) => { const k = specs.findIndex((s) => fieldTexts(s.fields).some((f) => f.text.includes(r.result === 'kept' || r.result === 'split' ? r.shown : r.sentence))); return k >= 0 ? { ...r, slide: k + 1, ...(r.result === 'moved' ? { to: specs[k].layout } : {}) } : r; });
   const report: LibraryReport = {
     route: 'library',
     ...(own ? {} : { slidesRequested: n, keepEverySentence: req.keepEverySentence !== false }),

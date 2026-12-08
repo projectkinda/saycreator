@@ -52,6 +52,40 @@ export function cutPieceOf(text: string, sentence: string): { start: number; end
   return best;
 }
 
+/**
+ * Round CA: a cut sentence in two lines of one slide: `head` is the sentence up to the cut (its first `words` words and the comma, dash or semicolon that ends that clause), `tail` the rest
+ * of the sentence ("then Devi Sri Prasad, Thaman S, Mani Sharma and Daft Punk."). Word for word: head + " " + tail is the sentence. Null when the cut is not at a clause boundary.
+ */
+export function splitAtCut(sentence: string, words: number): { head: string; tail: string } | null {
+  const sw = [...sentence.matchAll(WORD)];
+  if (words < 1 || words >= sw.length) return null;
+  const end = sw[words - 1].index! + sw[words - 1][0].length;
+  const rest = sentence.slice(end);
+  if (!CLAUSE.test(rest)) return null;
+  const p = /^\s*[,;–—]?/.exec(rest)![0];
+  const head = (sentence.slice(0, end) + p.trim()).trim();
+  const tail = rest.slice(p.length).trim();
+  return head && tail ? { head, tail } : null;
+}
+/** Round CA: the lower-case words of a text, as the cut finder reads them. */
+export const wordsOf = (t: string): string[] => [...t.matchAll(WORD)].map((m) => norm(m[0]));
+/** Round CA: is every text field of a slide (a list's items one by one) a run of words of `tail`, in the order of `tail`? Then the slide only holds the rest of a cut sentence. */
+export function onlyPiecesOf(fields: Record<string, unknown>, tail: string): boolean {
+  const tw = wordsOf(tail);
+  const fs = fieldTexts(fields);
+  if (!fs.length) return false;
+  let from = 0;
+  for (const f of fs) {
+    const w = wordsOf(f.text);
+    if (!w.length) return false;
+    let at = -1;
+    for (let i = from; i + w.length <= tw.length && at < 0; i++) if (w.every((x, k) => tw[i + k] === x)) at = i;
+    if (at < 0) return false;
+    from = at + w.length;
+  }
+  return true;
+}
+
 /** The text fields of a slide's fields (no picture field, no accent list, no picture reference); a list's items are fields of their own. */
 export function fieldTexts(fields: Record<string, unknown>): FieldText[] {
   const out: FieldText[] = [];
