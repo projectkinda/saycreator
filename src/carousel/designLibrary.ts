@@ -1202,6 +1202,12 @@ export function fixStopAccents(specs: SlideSpec[]): { specs: SlideSpec[]; notes:
   });
   return { specs: out, notes };
 }
+/** Round CA: names in a highlight stay whole (a switch the before/after comparison turns off; the app never does). */
+export const nameAccentRule = { on: true };
+/** Round CA: the longest name a highlight keeps whole. */
+export const NAME_ACCENT_MAX = 3;
+/** Round CA: a run of two or more words that each start with a capital letter ("Devi Sri Prasad", "Daft Punk"). */
+export const isNameRun = (w: string[]): boolean => w.length >= 2 && w.every((x) => /^[\p{Lu}]/u.test(x.replace(/^[^\p{L}\p{N}]+/u, '')));
 export function clampAccents(specs: SlideSpec[]): { specs: SlideSpec[]; trims: Trim[] } {
   const trims: Trim[] = [];
   const out = specs.map((s, i) => {
@@ -1209,12 +1215,17 @@ export function clampAccents(specs: SlideSpec[]): { specs: SlideSpec[]; trims: T
     const hk = HIGHLIGHT_HEAD.find((k) => typeof s.fields[k] === 'string' && String(s.fields[k]).trim());
     const n = hk ? wordsIn(s.fields[hk]) : 0;
     const max = n ? Math.max(1, Math.min(n >= 8 ? 3 : 2, Math.floor(n / 2))) : 2;
-    const next = s.accents.map((a) => {
+    // Round CA: a name (a run of capitalised words, "Devi Sri Prasad") is never cut inside: up to 3 words it stays whole; a longer one is not highlighted
+    const isName = (w: string[]) => nameAccentRule.on && isNameRun(w);
+    const dropped = s.accents.filter((a) => { const w = a.trim().split(/\s+/); return w.length > max && isName(w) && w.length > NAME_ACCENT_MAX; });
+    for (const a of dropped) trims.push({ slide: i + 1, field: 'highlight name', from: a, to: '(not highlighted)', max: NAME_ACCENT_MAX });
+    const kept = s.accents.filter((a) => !dropped.includes(a));
+    const next = kept.map((a) => {
       const w = a.trim().split(/\s+/);
-      return w.length > max ? w.slice(-max).join(' ') : a;
+      return w.length <= max || isName(w) ? a : w.slice(-max).join(' ');
     });
-    if (next.every((a, k) => a === s.accents[k])) return s;
-    trims.push({ slide: i + 1, field: 'highlight', from: s.accents.join(' | '), to: next.join(' | '), max });
+    if (!dropped.length && next.every((a, k) => a === s.accents[k])) return s;
+    if (next.some((a, k) => a !== kept[k])) trims.push({ slide: i + 1, field: 'highlight', from: kept.join(' | '), to: next.join(' | '), max });
     return { ...s, accents: next };
   });
   return { specs: out, trims };
@@ -1255,6 +1266,7 @@ export function dropInvented(specs: SlideSpec[], text: string, title: string): {
 export function trimNote(t: Trim): string {
   if (t.field === 'attribution') return `slide ${t.slide}: the quote's attribution "${t.from}" is not in your text, so the code left it out (nothing is drawn that nobody wrote).`;
   if (t.field === 'topic line') return `slide ${t.slide}: the line "${t.from}" only repeats the topic and is not a sentence of your text, so the code left it out.`;
+  if (t.field === 'highlight name') return `slide ${t.slide}: the highlight "${t.from}" is a name longer than ${t.max} words; a name is never cut, so the slide has no highlight there.`;
   if (t.field === 'highlight') return `slide ${t.slide}: the highlight "${t.from}" was longer than ${t.max} word${t.max === 1 ? '' : 's'}, so the code kept the last words: "${t.to}".`;
   if (t.field === 'step swap') return `slide ${t.slide}: only one slide in the deck is a step, so the code drew it as split-text with the same words (step-numeral is for two or more steps of one sequence).`;
   if (t.field === 'closing cta') return t.from ? `slide ${t.slide}: the closing button "${t.from}" was not the call to action the text asks for, so the code used "${t.to}".` : `slide ${t.slide}: the closing had no call to action, so the code made it "${t.to}".`;
