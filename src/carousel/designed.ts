@@ -59,8 +59,12 @@ export interface Designed {
  */
 /** The route reason with the style id the deck was really drawn with (the id quoted in a built-in style reason is replaced). */
 export const withStyleId = (reason: string, id: string | null | undefined): string => (id ? reason.replace(/("[^"]*")/, () => `("${id}")`) : reason);
-export function chooseRoute(o: { style: string; activeStyle: string; pack: StylePack | null; mode?: 'designed' | 'quick'; slideText?: boolean; /** The library pack of a built-in preset (null when the style is not a preset, or the template route flag is on). */ presetPack?: StylePack | null; format?: 'carousel' | 'quote' }): { route: 'designed' | 'pack'; reason: string } {
+export function chooseRoute(o: { style: string; activeStyle: string; pack: StylePack | null; mode?: 'designed' | 'quick'; slideText?: boolean; /** The library pack of a built-in preset (null when the style is not a preset, or the template route flag is on). */ presetPack?: StylePack | null; format?: 'carousel' | 'quote'; /** Round CB: `pack` is a SAVED copy of an uploaded style (stylePacks.savedUploadPack): it is drawn like a fresh upload. */ saved?: boolean }): { route: 'designed' | 'pack'; reason: string } {
   if (o.slideText) return { route: 'pack', reason: 'Ready-made slide text was used as it is: no model was called.' };
+  if (o.style !== o.activeStyle && o.saved && o.pack) {
+    if (o.mode === 'quick') return { route: 'pack', reason: 'Quick was chosen: templates fill the slides, no design call.' };
+    return { route: 'designed', reason: 'Your saved style "' + o.style + '" was read from your reference slides, so it is drawn like a fresh upload: Designed mode.' };
+  }
   if (o.style !== o.activeStyle && o.presetPack) {
     if (o.mode === 'quick') return { route: 'pack', reason: 'Quick was chosen: the preset\'s templates fill the slides, no design call.' };
     if (o.format === 'quote') return { route: 'pack', reason: 'Square quote cards use the preset\'s templates (the layout library draws 1080x1350 only).' };

@@ -21,6 +21,7 @@ import { coverKeyOf, styleIdOf, flavourPass } from './flavour';
 import { canSplitLayout, splitSpec } from './splitSlide';
 import { arrangeLabel, arrangeOrder, minSlides, newIndexOf, recordEdit, remapKeys, removeBlockedLine, reorder, sentencesLine, type ArrangeOp } from './slideEdit';
 import { presetKey, presetPackFor, presetThumbSvg, setCurrentScheme } from './presets';
+import { libraryPackFor, savedUploadPack, uploadedPackFor } from './stylePacks';
 import { ColoursRow } from './ColoursRow';
 import { BrandEditor, type BrandDraft } from './BrandEditor';
 import { deleteBrand as deleteStoredBrand, loadBrands, setActiveBrand, upsertBrand, type BrandStore, type SavedBrand } from './brandStore';
@@ -524,7 +525,7 @@ export default function CarouselPage() {
     if (redrawnKey.current === key) return;
     redrawnKey.current = key;
     const src = lib.source ?? 'reference';
-    const pack = src === 'reference' ? activeReference()?.pack ?? null : presetPackFor(src);
+    const pack = libraryPackFor(src === 'reference' ? ACTIVE_STYLE : src);
     if (!pack) return;
     void redrawLibraryDeck(lib, { pack, hasPhoto: hasPhotoLook, images: photoInfos, site: profileWebsite() }, options.handle.trim() || doc.script?.brand.handle || '')
       .then((out) => {
@@ -581,19 +582,21 @@ export default function CarouselPage() {
     const withHandle = { ...script, brand: { ...script.brand, handle } };
     let why = '';
     // the same choices as a written deck: a built-in preset or a reference style goes to the library; "Pick for me" chooses by the tone and the words of the script
-    const refPack = doc.style === ACTIVE_STYLE ? (activeReference()?.pack ?? null) : null;
+    // Round CB: a saved copy of an uploaded style is drawn like the uploaded style on the page (its saved pack, the page's colours)
+    const savedUp = savedUploadPack(doc.style) ? uploadedPackFor(doc.style) : null;
+    const refPack = doc.style === ACTIVE_STYLE ? uploadedPackFor(ACTIVE_STYLE) : savedUp;
     const presetsOnly = carouselStyles().filter((x) => !isUserStyle(x.spec.name));
-    const pickPre = options.autoStyle && doc.style !== ACTIVE_STYLE && !templateRoute() && presetsOnly.length ? pickStyle({ text: scriptText(script), tone: chosenTone(options), slideTypes: script.slides.map((x) => x.type), styles: presetsOnly, writerSuggestion: null }) : null;
+    const pickPre = options.autoStyle && doc.style !== ACTIVE_STYLE && !savedUp && !templateRoute() && presetsOnly.length ? pickStyle({ text: scriptText(script), tone: chosenTone(options), slideTypes: script.slides.map((x) => x.type), styles: presetsOnly, writerSuggestion: null }) : null;
     const presetName = doc.style === ACTIVE_STYLE ? null : pickPre?.name ?? doc.style;
     const presetPack = presetName ? presetPackFor(presetName) : null;
-    const plan = chooseRoute({ style: pickPre ? presetName! : doc.style, activeStyle: ACTIVE_STYLE, pack: refPack, mode: doc.style === ACTIVE_STYLE ? options.mode : undefined, presetPack, format: doc.format });
+    const plan = chooseRoute({ style: pickPre ? presetName! : doc.style, activeStyle: ACTIVE_STYLE, pack: refPack, mode: doc.style === ACTIVE_STYLE || savedUp ? options.mode : undefined, presetPack, format: doc.format, saved: !!savedUp });
     if (plan.route === 'designed') {
       const presetUsed = !refPack && presetPack ? presetName : null;
       const look = { pack: refPack ?? (presetUsed ? presetPack : null), brief: '', hasPhoto: hasPhotoLook, images: photoInfos, site: profileWebsite() };
       try {
         const out = await libraryDeckFromScript(withHandle, look, handle); // the script's own handle is drawn as written (the @yourname placeholder never is)
         if (out.ok) {
-          const designedOut = out.designed.library ? { ...out.designed, library: { ...out.designed.library, source: presetUsed ?? 'reference' } } : out.designed;
+          const designedOut = out.designed.library ? { ...out.designed, library: { ...out.designed.library, source: presetUsed ?? (savedUp ? doc.style : 'reference') } } : out.designed;
           const gp = patches.generate(out.script, presetUsed, fromText ? GEN_LABEL : 'Use your script');
           const done = apply({ ...gp, ops: [...gp.ops, { path: ['designed'], value: designedOut }, { path: ['route'], value: { route: 'designed', reason: (fromText ? 'Your slide text (one block per slide) was drawn by the layout library from its own words: 0 model calls.' : 'Your script was drawn by the layout library from its own words: 0 model calls.') } }] });
           if (done.ok) {
@@ -749,7 +752,7 @@ export default function CarouselPage() {
       return { ...sp, fields } as typeof sp;
     });
     if (!touched) return;
-    const pack = presetPackFor(doc.style) ?? activeReference()?.pack ?? null;
+    const pack = libraryPackFor(doc.style) ?? activeReference()?.pack ?? null;
     const images = photoInfos.map((p) => (p.id === id ? { ...p, ...size } : p));
     const out = await redrawLibraryDeck({ ...lib, plan: { ...lib.plan, specs } }, { pack, hasPhoto: hasPhotoLook, images, site: profileWebsite() }, options.handle.trim() || doc.script?.brand.handle || '');
     apply(patches.setDesigned({ ...d0, slides: out.slides, layouts: out.layouts, library: out.library }, full ? 'Keep the full picture' : meta.crop?.tone === 'grey' ? 'Crop off the dark grey bars' : 'Crop off the black bars'));
@@ -762,7 +765,7 @@ export default function CarouselPage() {
     const lib = doc.designed?.library;
     const d0 = doc.designed;
     if (!lib?.plan || !d0) return;
-    const pack = presetPackFor(doc.style) ?? activeReference()?.pack ?? null;
+    const pack = libraryPackFor(doc.style) ?? activeReference()?.pack ?? null;
     const out = await redrawLibraryDeck(lib, { pack, hasPhoto: hasPhotoLook, images: photoInfos, site: profileWebsite() }, options.handle.trim() || doc.script?.brand.handle || '');
     apply(patches.setDesigned({ ...d0, slides: out.slides, layouts: out.layouts, library: out.library }, on ? 'Fill the slide' : 'Show the whole photo'));
   };
@@ -785,7 +788,7 @@ export default function CarouselPage() {
     if (!lib?.plan || !d0) return;
     const next = dropMissing(lib.plan.specs, (pid) => pid !== id);
     if (next.every((s, k) => s === lib.plan!.specs[k])) return;
-    const pack = presetPackFor(doc.style) ?? activeReference()?.pack ?? null;
+    const pack = libraryPackFor(doc.style) ?? activeReference()?.pack ?? null;
     const out = await redrawLibraryDeck({ ...lib, plan: { ...lib.plan, specs: next } }, { pack, hasPhoto: pictures.length > 1, images: photoInfos.filter((p) => p.id !== id), site: profileWebsite() }, options.handle.trim() || doc.script?.brand.handle || '');
     apply(patches.setDesigned({ ...d0, slides: out.slides, layouts: out.layouts, library: out.library }, 'Remove a picture from its slides'));
     setNotice('A picture was removed: the slides that used it are drawn in their text-only form.');
@@ -931,13 +934,15 @@ export default function CarouselPage() {
     job.waiting('the writer');
     // With a reference style active, Designed mode is the default: ONE design call writes the story and designs every slide from the style brief and the inspiration
     // pictures (the same call the test harness makes). The template fill (pack route) is the fallback when Designed fails, and what Quick chooses.
-    const refPack = doc.style === ACTIVE_STYLE ? (activeReference()?.pack ?? null) : null;
+    // Round CB: a saved copy of an uploaded style takes the same route as the uploaded style on the page (its saved pack has all the layout library needs; no reference picture is sent)
+    const savedUp = savedUploadPack(doc.style) ? uploadedPackFor(doc.style) : null;
+    const refPack = doc.style === ACTIVE_STYLE ? uploadedPackFor(ACTIVE_STYLE) : savedUp;
     // A built-in preset is drawn by the layout library. "Pick for me" chooses the preset BEFORE the call (from the tone and the words of the text: the slide types are not known yet).
     const presetsOnly = carouselStyles().filter((x) => !isUserStyle(x.spec.name));
-    const pickPre = options.autoStyle && doc.style !== ACTIVE_STYLE && !templateRoute() && !quickAfter && presetsOnly.length ? pickStyle({ text: doc.topic, tone: chosenTone(options), slideTypes: [], styles: presetsOnly, writerSuggestion: null }) : null;
+    const pickPre = options.autoStyle && doc.style !== ACTIVE_STYLE && !savedUp && !templateRoute() && !quickAfter && presetsOnly.length ? pickStyle({ text: doc.topic, tone: chosenTone(options), slideTypes: [], styles: presetsOnly, writerSuggestion: null }) : null;
     const presetName = doc.style === ACTIVE_STYLE ? null : pickPre?.name ?? doc.style;
     const presetPack = presetName ? presetPackFor(presetName) : null;
-    const plan = chooseRoute({ style: pickPre ? presetName! : doc.style, activeStyle: ACTIVE_STYLE, pack: refPack, mode: quickAfter ? 'quick' : doc.style === ACTIVE_STYLE ? options.mode : undefined, presetPack, format: doc.format });
+    const plan = chooseRoute({ style: pickPre ? presetName! : doc.style, activeStyle: ACTIVE_STYLE, pack: refPack, mode: quickAfter ? 'quick' : doc.style === ACTIVE_STYLE || savedUp ? options.mode : undefined, presetPack, format: doc.format, saved: !!savedUp });
     const presetUsed = plan.route === 'designed' && !refPack && presetPack ? presetName : null;
     const look = { pack: refPack ?? (presetUsed ? presetPack : null), brief: '', hasPhoto: hasPhotoLook, images: pictureInfos, site: profileWebsite() };
     let routeNote: { route: 'designed' | 'pack'; reason: string; error?: string; requestBytes?: ReturnType<typeof lastRequestBytes> & object } = quickAfter ? { route: 'pack', reason: 'Quick templates were chosen after Designed mode failed: ' + quickAfter.slice(0, 200) } : plan;
@@ -947,7 +952,7 @@ export default function CarouselPage() {
       const d = await runDesign(req, look, options.handle.trim(), provider, ctl.signal, (phase) => setGen({ phase }));
       if (d.ok) {
         r = { ok: true, result: d.result };
-        designedOut = d.designed.library ? { ...d.designed, library: { ...d.designed.library, source: presetUsed ?? 'reference' } } : d.designed;
+        designedOut = d.designed.library ? { ...d.designed, library: { ...d.designed.library, source: presetUsed ?? (savedUp ? doc.style : 'reference') } } : d.designed;
         routeNote = { route: 'designed', reason: plan.reason + ' ' + d.designed.calls + ' model call' + (d.designed.calls === 1 ? '' : 's') + ', ' + inspirationImages(look).length + ' inspiration picture' + (inspirationImages(look).length === 1 ? '' : 's') + ', style brief ' + (refPack?.brief ? 'from the reference read' : 'derived from the pack') + '.' };
       } else if (d.state.message?.startsWith('Cancelled')) {
         r = d;
@@ -1005,10 +1010,17 @@ export default function CarouselPage() {
   const handleOverrides = async (ov: StyleOverrides | null) => {
     // The style in use: a built-in preset (kept under "preset:<name>", never in the reference cache) or the active reference.
     const presetBase = presetPackFor(doc.style, false);
+    const savedBase = presetBase ? null : savedUploadPack(doc.style);
     let pack: StylePack;
     if (presetBase) {
       saveOverrides(presetKey(doc.style), ov);
       pack = { ...presetBase, overrides: ov ?? undefined };
+    } else if (savedBase) {
+      // Round CB: a saved uploaded style keeps the choice in its own saved pack
+      pack = { ...savedBase, overrides: ov ?? undefined };
+      if (pack.readKey) saveOverrides(pack.readKey, ov);
+      const t = savedTemplates().find((x) => x.spec.name === doc.style);
+      if (t) await updateTemplatePack(t.id, pack as never).catch(() => undefined);
     } else {
       const a = activeReference();
       if (!a?.pack) return;
@@ -1019,7 +1031,7 @@ export default function CarouselPage() {
       if (t) await updateTemplatePack(t.id, pack as never).catch(() => undefined);
     }
     const lib = doc.designed?.library;
-    if (lib?.plan && doc.designed && (lib.source ?? 'reference') !== (presetBase ? doc.style : 'reference')) {
+    if (lib?.plan && doc.designed && (lib.source ?? 'reference') !== (presetBase || savedBase ? doc.style : 'reference')) {
       setNotice('Saved with this style. The slides on the page were drawn from another style, so it applies the next time you make a carousel.');
     } else if (lib?.plan && doc.designed) {
       const out = await redrawLibraryDeck(lib, { pack, hasPhoto: hasPhotoLook, site: profileWebsite() }, options.handle.trim());
@@ -1139,7 +1151,7 @@ export default function CarouselPage() {
     const lib = d.designed?.library;
     if (!d.script || !d.designed || !lib?.plan) return;
     const src = lib.source ?? 'reference';
-    const pack = src === 'reference' ? (activeReference()?.pack ?? null) : presetPackFor(src);
+    const pack = libraryPackFor(src === 'reference' ? ACTIVE_STYLE : src);
     if (!pack) return setPhotoMsg('The style of this deck is not available, so no slide can be added.');
     setAddingPhotos(true);
     try {
@@ -1237,8 +1249,14 @@ export default function CarouselPage() {
     setOptions({ autoStyle: false });
     const d = docRef.current;
     const lib = d.designed?.library;
-    const pack = name === ACTIVE_STYLE ? (activeReference()?.pack ?? null) : presetPackFor(name);
-    if (!d.script || !d.designed || !lib?.plan || !pack || name === d.style) return void apply(patches.style(name, title));
+    // Round CB: an uploaded style (the one on the page or a saved copy) starts with its own colours; a saved copy is drawn like the upload
+    const upload = name === ACTIVE_STYLE || !!savedUploadPack(name);
+    const clearScheme = upload && d.scheme ? [{ path: ['scheme'], value: undefined }] : [];
+    const pack = upload ? uploadedPackFor(name, null) : presetPackFor(name);
+    if (!d.script || !d.designed || !lib?.plan || !pack || name === d.style) {
+      const p = patches.style(name, title);
+      return void apply(clearScheme.length && name !== d.style ? { ...p, ops: [...p.ops, ...clearScheme] } : p);
+    }
     try {
       const look = { pack, hasPhoto: hasPhotoLook, images: photoInfos, site: profileWebsite() };
       const style = styleFromPack(pack).style;
@@ -1253,9 +1271,9 @@ export default function CarouselPage() {
       }
       // Round 16: what the report says about the deck is rebuilt from the CURRENT style: the notes (flavour swaps of the new style, the picture moves, the redraw's own adjustments) and the route reason never name the old style
       const notes = [...(lib.pictureSwaps ?? []).map((w) => `Pictures: slide ${w.slide} ${w.from} -> ${w.to} (${w.why})`), ...flavourNotes(fp.swaps), ...out.library.codeAdjustments];
-      const route = chooseRoute({ style: name, activeStyle: ACTIVE_STYLE, pack: name === ACTIVE_STYLE ? pack : null, presetPack: name === ACTIVE_STYLE ? null : pack, format: d.format });
+      const route = chooseRoute({ style: name, activeStyle: ACTIVE_STYLE, pack: upload ? pack : null, presetPack: upload ? null : pack, format: d.format, saved: upload && name !== ACTIVE_STYLE });
       const designedOut = { ...d.designed, notes, slides: out.slides, layouts: out.layouts, library: { ...out.library, source: name === ACTIVE_STYLE ? 'reference' : name, ...(fp.swaps.length || fp.kept.length ? { flavour: { swaps: fp.swaps, kept: fp.kept } } : { flavour: undefined }) } };
-      const done = apply({ label: `Change style to ${title}`, ops: [{ path: ['style'], value: name }, { path: ['designed'], value: designedOut }, { path: ['route'], value: { route: route.route, reason: route.reason + ' The deck was drawn again from its stored plan in this style: no model call.' } }, ...(script !== d.script ? [{ path: ['script'], value: script }] : [])] });
+      const done = apply({ label: `Change style to ${title}`, ops: [{ path: ['style'], value: name }, ...clearScheme, { path: ['designed'], value: designedOut }, { path: ['route'], value: { route: route.route, reason: route.reason + ' The deck was drawn again from its stored plan in this style: no model call.' } }, ...(script !== d.script ? [{ path: ['script'], value: script }] : [])] });
       if (done.ok) setNotice('Style changed. Slides redrawn, no model call.');
       else setNotice(plainWords(done.reasons[0]));
     } catch (e) {
@@ -1270,7 +1288,7 @@ export default function CarouselPage() {
     const d = docRef.current;
     const lib = d.designed?.library;
     const schemeOp = { path: ['scheme'], value: next ?? undefined };
-    const pack = d.style === ACTIVE_STYLE ? null : presetPackFor(d.style, true, next);
+    const pack = libraryPackFor(d.style, true, next);
     if (!d.script || !d.designed || !lib?.plan || !pack) {
       apply({ label, ops: [schemeOp] });
       return;
@@ -1321,7 +1339,7 @@ export default function CarouselPage() {
     const spec = lib?.plan?.specs[i];
     if (!d.script || !d.designed || !lib?.plan || !spec) return 'This deck has no stored plan to draw from.';
     const src = lib.source ?? 'reference';
-    const pack = src === 'reference' ? (activeReference()?.pack ?? null) : presetPackFor(src);
+    const pack = libraryPackFor(src === 'reference' ? ACTIVE_STYLE : src);
     if (!pack) return 'The style of this deck is not available, so the slide cannot be split.';
     const look = { pack, hasPhoto: hasPhotoLook, images: photoInfos, site: profileWebsite() };
     const [, hi] = SLIDE_RANGE[d.format];
@@ -1364,7 +1382,7 @@ export default function CarouselPage() {
     const order = arrangeOrder(lib.plan.specs.length, i, op, minSlides(d.format));
     if (typeof order === 'string') return order;
     const src = lib.source ?? 'reference';
-    const pack = src === 'reference' ? (activeReference()?.pack ?? null) : presetPackFor(src);
+    const pack = libraryPackFor(src === 'reference' ? ACTIVE_STYLE : src);
     if (!pack) return 'The style of this deck is not available, so the slides cannot be changed.';
     const look = { pack, hasPhoto: hasPhotoLook, images: photoInfos, site: profileWebsite() };
     const checked = validateScriptText(JSON.stringify({ ...d.script, slides: reorder(d.script.slides, order) }), d.format);
@@ -1869,7 +1887,7 @@ export default function CarouselPage() {
         </div>
         <div hidden={step !== 3} data-step="3">
           <MakeIt part="style" {...makeProps} styles={<>
-            <ColoursRow scheme={scheme} brands={brandStore.brands} disabled={doc.style === ACTIVE_STYLE || (!!doc.style && !presetPackFor(doc.style, false, null))} onChoose={pickScheme} onAdd={(el) => setBrandEditor({ brand: null, opener: el })} onEdit={(b, el) => setBrandEditor({ brand: b, opener: el })} />
+            <ColoursRow scheme={scheme} brands={brandStore.brands} disabled={!!doc.style && !libraryPackFor(doc.style, false, null)} onChoose={pickScheme} onAdd={(el) => setBrandEditor({ brand: null, opener: el })} onEdit={(b, el) => setBrandEditor({ brand: b, opener: el })} />
             <StylePicker showIds={devTools} key={resetKey} format={doc.format} value={doc.style} auto={options.autoStyle} onAuto={() => setOptions({ autoStyle: true })} onPick={(name, title) => void switchStyle(name, title)} onNewStyle={() => setNewStyleOpen((v) => !v)} newStyleOpen={newStyleOpen} />
             {targetWarning(doc.style, 'carousel') && <p className="small cr-warn" role="status">{targetWarning(doc.style, 'carousel')}</p>}
           </>} referenceBox={newStyleBox} styleReady={options.autoStyle || !!styleByName(doc.style)} />
@@ -1926,7 +1944,7 @@ export default function CarouselPage() {
       <section className="card ws-card cr-dev" hidden={!devTools} aria-label="Developer tools" data-testid="dev-tools">
         <h2 className="h3">Developer tools</h2>
         <h3 className="h4">Recreate and Match mode (from a reference)</h3>
-        <MatchPanel skipReader target="carousel" title={doc.script?.title} photo={doc.photos?.[0] && urlOfPic(doc.photos[0].id) && sizeOfPic(doc.photos[0].id) ? { url: urlOfPic(doc.photos[0].id)!, name: doc.photos[0].name, ...sizeOfPic(doc.photos[0].id)! } : null} current={doc.style} onUse={() => { if (justSaved.current) return; /* a style just saved and selected is not replaced by the in-memory reference it came from, whatever route read it */ setOptions({ autoStyle: false }); apply(patches.style(ACTIVE_STYLE, 'Reference')); }} onRemove={() => setOptions({ autoStyle: true })} />
+        <MatchPanel skipReader target="carousel" title={doc.script?.title} photo={doc.photos?.[0] && urlOfPic(doc.photos[0].id) && sizeOfPic(doc.photos[0].id) ? { url: urlOfPic(doc.photos[0].id)!, name: doc.photos[0].name, ...sizeOfPic(doc.photos[0].id)! } : null} current={doc.style} onUse={() => { if (justSaved.current) return; /* a style just saved and selected is not replaced by the in-memory reference it came from, whatever route read it */ setOptions({ autoStyle: false }); const p = patches.style(ACTIVE_STYLE, 'Reference'); /* Round CB: a new upload starts with its own colours */ apply(doc.scheme && doc.style !== ACTIVE_STYLE ? { ...p, ops: [...p.ops, { path: ['scheme'], value: undefined }] } : p); }} onRemove={() => setOptions({ autoStyle: true })} />
         <details className="tn-more" aria-label="Reference reader">
           <summary className="small">Reference reader (match mode: the full reader that the New style box uses)</summary>
           <Suspense fallback={<p className="small muted" role="status">Loading…</p>}>

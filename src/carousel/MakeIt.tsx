@@ -8,6 +8,7 @@ import { getStyles } from './render';
 import { designDeck, designEstimate, type Designed } from './designed';
 import { designLibraryDeck, legacySvgRoute } from './designLibrary';
 import { ACTIVE_STYLE, activeReference } from '../reference/active';
+import { isSavedUpload } from './stylePacks';
 import { defaultTextMode, hasSlideMarkers, slideBlocks } from './pasted';
 import { PLATFORMS, isPlatform, platformOf, platformWarning, type Platform } from './platform';
 
@@ -122,8 +123,9 @@ export function MakeIt({ images, scriptBox, scriptMode, onScriptMode, doc, optio
   const canChoose = doc.format === 'carousel' && !!slideBlocks(doc.topic);
   const textMode = options.textMode ?? defaultTextMode(doc.topic);
   const ready = !!slideBlocks(doc.topic) && (doc.format !== 'carousel' || textMode === 'paragraphs'); // quote cards keep taking one block per card
-  // With a reference style active, Designed is the default route (one design call); Quick fills the style's templates.
-  const viaDesigned = !ready && doc.style === ACTIVE_STYLE && !!activeReference()?.pack && options.mode !== 'quick';
+  // With a reference style active (or a saved copy of one, Round CB), Designed is the default route (one design call); Quick fills the style's templates.
+  const uploaded = (doc.style === ACTIVE_STYLE && !!activeReference()?.pack) || isSavedUpload(doc.style);
+  const viaDesigned = !ready && uploaded && options.mode !== 'quick';
   const cost = ready ? '0 design calls, 0 writing calls: your slide text is used as it is.' : viaDesigned ? designEstimate(Math.min(hi, Math.max(lo, options.slides))).text : '0 design calls, 1 small writing call.';
   const why = !provider && !ready ? (providers === null ? 'Looking for a writer…' : 'No writer is available on this server yet. Choose "I already have a script" in step 1 to copy a prompt for Claude and paste the answer.') : null;
   const disabled = busy || !!why || !!problem || !styleReady;
@@ -265,7 +267,7 @@ export function MakeIt({ images, scriptBox, scriptMode, onScriptMode, doc, optio
             <input type="text" className="cr-input cr-handle" value={options.handle} placeholder="@yourname" maxLength={40} onChange={(e) => onHandle(e.target.value)} />
             {!options.handle.trim() && <span className="small muted" data-testid="handle-hint">Add your handle to show it on slides. Without one, slides show no handle.</span>}
           </label>
-          {doc.style === ACTIVE_STYLE && !!activeReference()?.pack && (
+          {uploaded && (
             <div className="cr-inline">
               <span className="field-label" id="cr-route-l">Slides</span>
               <div role="group" aria-labelledby="cr-route-l" className="chip-group">
