@@ -4,7 +4,8 @@
 // stored working copy), so a reload, an edit, a style change, a removal or a move makes no call, and the same picture added again is not described again. A failed call, a route that is
 // not there (a production build) or a reached cap leaves the boxes empty and says nothing. The caption is never drawn on a slide and is not slide text.
 
-const CACHE_KEY = 'creator.carousel.captions.v1';
+// Round BZ: v2: screenshots are now named by the app and the kind of screen; the names kept under v1 were made by the old instruction text and are not read again
+export const CACHE_KEY = 'creator.carousel.captions.v2';
 const SWITCH_KEY = 'creator.carousel.describe.v1';
 /** The long side of the copy sent to the describer. */
 export const DESCRIBE_SIZE = 768;
