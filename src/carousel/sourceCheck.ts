@@ -34,6 +34,30 @@ function inOrder(a: string[], b: string[]): number {
   return prev[b.length];
 }
 
+/** Round CC: the rule below is on (a switch for before/after comparisons; the app never turns it off). */
+export const splitAcrossRule = { on: true };
+const runAt = (a: string[], b: string[], at: number): boolean => at >= 0 && at + a.length <= b.length && a.every((x, k) => b[at + k] === x);
+/**
+ * Round CC: a sentence the writer split over two neighbouring slides at a break in the sentence (a comma, ; – —, or "and", "but", "which"): its opening words, word for word, on one slide,
+ * and the next slide STARTS with the rest of it, word for word ("…under a full moon," then "and one TV smile"). It is read once, in order, across the two slides, so it is on the slides.
+ * Returns the slide (0-based) that holds the opening words, or null.
+ */
+export function splitAcrossOf(sentence: string, slides: string[][]): number | null {
+  if (!splitAcrossRule.on || slides.length < 2) return null;
+  const pos = [...sentence.toLowerCase().replace(/[‘’]/g, "'").matchAll(/[\p{L}\p{N}]+(?:'[\p{L}]+)?/gu)];
+  const ws = pos.map((m) => m[0]);
+  for (let p = 2; p <= ws.length - 2; p++) {
+    const end = pos[p - 1].index! + pos[p - 1][0].length;
+    if (!/^\s*[,;–—]|^\s+(?:and|but|which)\b/i.test(sentence.slice(end))) continue;
+    const head = ws.slice(0, p), tail = ws.slice(p);
+    for (let k = 0; k + 1 < slides.length; k++) {
+      if (!runAt(tail, slides[k + 1], 0)) continue;
+      if (slides[k].some((_, at) => runAt(head, slides[k], at))) return k;
+    }
+  }
+  return null;
+}
+
 /** Round BG: the words of `a` that are NOT part of its longest in-order run in `b` (missing from `b`, or out of their order there), in `a`'s order. */
 function notInOrder(a: string[], b: string[]): string[] {
   const t = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
@@ -90,7 +114,7 @@ export function sourceNotOnSlidesOf(source: string, slideTexts: string[]): Sourc
   const slides = slideTexts.map(wordsOfText);
   const missing = sentences.filter((s) => {
     const ws = wordsOfText(s);
-    return !slides.some((sw) => inOrder(ws, sw) >= Math.ceil(ws.length * ON_SLIDE_SHARE));
+    return !slides.some((sw) => inOrder(ws, sw) >= Math.ceil(ws.length * ON_SLIDE_SHARE)) && !splitAcrossOf(s, slides);
   });
   // each emoji of the text must be on a slide as often as the text has it
   const shown = slideTexts.flatMap(emojisOf);
