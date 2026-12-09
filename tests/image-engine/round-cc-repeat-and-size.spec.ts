@@ -4,6 +4,7 @@
 // Report 27: the writer split "…under a full moon, and one TV smile." over slides 7 and 8; the restore put the end back on slide 7 and it showed twice. A sentence whose opening words end one
 // slide and whose rest starts the next slide, word for word, now counts as shown (sourceCheck.splitAcrossOf): nothing is restored.
 // Report 27: the photo-variety rule moved the 720x1280 screenshot from phone-frame (37% of the slide's width) to a band of about a quarter. A move may never draw a tall picture smaller.
+// A tall picture read as a photo is cut no more than a screenshot (10%): report 27 replayed drew the Wrapped screenshot in cover-art with 22% cut (photoShape.tallCropRule).
 // Pictures drawn in code (596x1280, 597x335, 607x642, 720x1280); FAKE writer: no model call. Nothing under out/ is read.
 import { expect, test } from '@playwright/test';
 
@@ -49,10 +50,10 @@ const IMAGES = [
   { id: 'p3', width: 607, height: 642, content: 'photo', label: 'smiling man pointing with dark jacket' },
   { id: 'p4', width: 720, height: 1280, content: 'photo', label: 'spotify wrapped top artists summary' },
 ];
-type Off = { repeat?: boolean; across?: boolean; tall?: boolean };
+type Off = { repeat?: boolean; across?: boolean; tall?: boolean; crop?: boolean };
 
 // one deck through the app path (the library route), with the pictures drawn in code
-const runDeck = async (page: any, a: { slides: any[]; images: any[]; asked: number; style?: string; off?: Off }) =>
+const runDeck = async (page: any, a: { slides: any[]; images: any[]; asked: number; style?: string; off?: Off; text?: string }) =>
   page.evaluate(async ({ slides, images, asked, style, off, text }: any) => {
     const D: any = await import('/src/carousel/designLibrary.ts');
     const PR: any = await import('/src/carousel/presets.ts');
@@ -61,6 +62,7 @@ const runDeck = async (page: any, a: { slides: any[]; images: any[]; asked: numb
     const SR: any = await import('/src/carousel/sentenceRepeat.ts');
     const PV: any = await import('/src/carousel/photoVariety.ts');
     const PS: any = await import('/src/carousel/photoShape.ts');
+    PS.tallCropRule.on = !off?.crop;
     const fonts: any = await import('/src/image-engine/fonts.ts'); await fonts.loadFonts();
     const pic = (w: number, h: number, i: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!; g.fillStyle = `hsl(${i * 70},40%,45%)`; g.fillRect(0, 0, w, h); g.fillStyle = '#eee'; g.fillRect(w * 0.3, h * 0.3, w * 0.4, h * 0.3); return c.toDataURL('image/png'); };
     const data: Record<string, string> = {};
@@ -68,22 +70,33 @@ const runDeck = async (page: any, a: { slides: any[]; images: any[]; asked: numb
     FA.setPictureResolver(async (ref: string) => data[ref.slice('picture:'.length).split('#')[0]] ?? null);
     let calls = 0;
     const provider = { id: 'dev-cli', label: 'fake', async write() { calls++; return { text: JSON.stringify({ title: 'My 2026 in one number', slides }), ms: 1 }; } };
-    const look = { pack: PR.presetPackFor(style, false), hasPhoto: images.length > 0, images, brief: '', site: '' };
+    // 'read': a style read from 4 reference slides drawn in code (fake reader), like an upload
+    let pack = style === 'read' ? null : PR.presetPackFor(style, false);
+    if (style === 'read') {
+      const W: any = await import('/src/reference/wholeRead.ts');
+      const types = ['cover', 'content', 'list', 'cta'];
+      const refs = types.map((t, i) => { const c = document.createElement('canvas'); c.width = 216; c.height = 270; const g = c.getContext('2d')!; g.fillStyle = '#100B0A'; g.fillRect(0, 0, 216, 270); g.fillStyle = '#FEFEFD'; for (let k = 0; k < 3; k++) g.fillRect(20, 60 + k * 22, 150 - k * 30, 12); return { name: `ref-${t}.jpg`, image: { name: `ref${i + 1}.jpg`, mime: 'image/jpeg', base64: c.toDataURL('image/jpeg', 0.8).split(',')[1] } }; });
+      const svg = (type: string) => `<inventory>title, body</inventory><svg viewBox="0 0 1080 1350" data-type="${type}" data-palette='{"bg":"#100B0A","text":"#FEFEFD","accent":"#E0B04A","muted":"#9A9A9A","surface":"#1E1715"}'><rect x="0" y="0" width="1080" height="1350" fill="$bg"/><rect x="96" y="1100" width="300" height="90" fill="$accent"/><text data-role="title" data-min-size="48" data-max-lines="3" x="96" y="420" font-family="Schibsted Grotesk" font-size="96" fill="$text">Title words</text><text data-role="body" data-min-size="32" data-max-lines="4" x="96" y="800" font-family="Instrument Sans" font-size="40" fill="$muted">Body words</text></svg>`;
+      const reader = { id: 'api', label: 'fake', async read(call: any) { const n = Number(call.images[0].name.replace(/D/g, '')); return { text: svg(types[n - 1]), ms: 1 }; } };
+      pack = (await W.readWholeSlides({ reader, slides: refs, signal: new AbortController().signal, name: 'Read' })).pack;
+    }
+    const look = { pack, hasPhoto: images.length > 0, images, brief: '', site: '' };
     SR.sentenceRepeatRule.on = !off?.repeat; SC.splitAcrossRule.on = !off?.across; PV.tallKeepRule.on = !off?.tall;
     try {
-      const res = await D.designLibraryDeck({ text, slides: asked, tone: 'clear', format: 'carousel', styleChoice: style, styles: [], keepEverySentence: true }, look, '@saycreator', provider, new AbortController().signal);
+      const res = await D.designLibraryDeck({ text, slides: asked, tone: 'clear', format: 'carousel', styleChoice: style === 'read' ? 'mine-reference-active' : style, styles: [], keepEverySentence: true }, look, '@saycreator', provider, new AbortController().signal);
       const ids = Object.keys(res.designed.slides).sort((x, y) => Number(x) - Number(y));
       const texts = ids.map((id) => SC.visibleTextOf(res.designed.slides[id].built.layers));
       const specs = res.designed.library.plan.specs.map((s: any) => ({ layout: s.layout, fields: s.fields }));
       // the share of the slide's width each picture is drawn at
       const widths: Record<string, number> = {};
+      const crops: Record<string, number> = {};
       specs.forEach((s: any, k: number) => {
         const b = res.designed.slides[ids[k]].built;
         const imgs = (b.images ?? []).map((p: any, n: number) => { const fl = (b.fills ?? []).find((x: any) => x.fill && x.index === n); return fl ? { ...p, filledCut: fl.cut } : p; });
-        for (const v of Object.values(s.fields)) if (typeof v === 'string' && v.startsWith('picture:')) { const id = v.slice(8).split('#')[0]; const fit = PS.photoFitOf(imgs, id, s.layout, 0); if (fit) widths[id] = fit.widthShare; }
+        for (const v of Object.values(s.fields)) if (typeof v === 'string' && v.startsWith('picture:')) { const id = v.slice(8).split('#')[0]; const fit = PS.photoFitOf(imgs, id, s.layout, 0); if (fit) { widths[id] = fit.widthShare; crops[id] = fit.crop; } }
       });
-      return { calls, texts, specs, widths, missing: SC.sourceNotOnSlidesOf(text, texts).sentences, unused: res.designed.library.pictureUse?.unused ?? null, repeats: res.designed.library.sentenceRepeats ?? [], restore: res.designed.library.sentenceRestore ?? [], variety: res.designed.library.photoVariety ?? [], adjustments: res.designed.library.codeAdjustments ?? [], retries: res.designed.library.retries ?? [] };
-    } finally { SR.sentenceRepeatRule.on = true; SC.splitAcrossRule.on = true; PV.tallKeepRule.on = true; }
+      return { calls, texts, specs, widths, crops, missing: SC.sourceNotOnSlidesOf(text, texts).sentences, unused: res.designed.library.pictureUse?.unused ?? null, repeats: res.designed.library.sentenceRepeats ?? [], restore: res.designed.library.sentenceRestore ?? [], variety: res.designed.library.photoVariety ?? [], adjustments: res.designed.library.codeAdjustments ?? [], retries: res.designed.library.retries ?? [] };
+    } finally { PS.tallCropRule.on = true; SR.sentenceRepeatRule.on = true; SC.splitAcrossRule.on = true; PV.tallKeepRule.on = true; }
   }, { style: 'dark-quiet', off: {}, text: TEXT, ...a });
 
 const flat = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, ' ').trim();
@@ -162,11 +175,25 @@ test('CC3 the 720x1280 picture keeps its size (at least the 22% floor) when thre
   expect(lostWords(r.texts)).toEqual([]);
 });
 
+test('CC5 a tall picture read as a photo is cut no more than a screenshot (10%): its words at the edge stay', async ({ page }) => {
+  await page.goto('/images/carousel');
+  // report 27 replayed in the app (the pictures without names, an uploaded style read from 4 slides): the 720x1280 Wrapped screenshot, read as a photo, landed on slide 8,
+  // cover-art "and one TV smile", with 22% of its width cut, so its words were cut at the edge
+  const pics = IMAGES.map(({ label: _l, ...p }) => p);
+  const off: any = await runDeck(page, { slides: W27, images: pics, asked: 7, style: 'read', off: { crop: true } });
+  const r: any = await runDeck(page, { slides: W27, images: pics, asked: 7, style: 'read' });
+  expect(off.crops.p4, 'before: cut past the screenshot budget').toBeGreaterThan(0.1);
+  expect(r.crops.p4, 'now: within the screenshot budget').toBeLessThanOrEqual(0.1 + 1e-6);
+  expect(lostWords(r.texts)).toEqual([]);
+  expect(r.widths.p4).toBeGreaterThanOrEqual(0.22);
+  expect(r.unused).toEqual([]);
+});
+
 test('CC4 a deck with no picture and no repeat is unchanged by the three rules', async ({ page }) => {
   await page.goto('/images/carousel');
   const slides = W27.filter((s: any) => !s.picture);
   const on: any = await runDeck(page, { slides, images: [], asked: 6 });
-  const off: any = await runDeck(page, { slides, images: [], asked: 6, off: { repeat: true, across: true, tall: true } });
+  const off: any = await runDeck(page, { slides, images: [], asked: 6, off: { repeat: true, across: true, tall: true, crop: true } });
   expect(on.specs).toEqual(off.specs);
   expect(on.texts).toEqual(off.texts);
   expect(on.repeats).toEqual([]);
