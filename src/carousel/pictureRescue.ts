@@ -18,7 +18,7 @@ import { IMAGE_LAYOUT_IDS, TEXT_OVER_PICTURE, hasEnoughPictures, imageSlotsOf, i
 import type { Fields } from './layouts';
 import { layoutDef } from './layouts/library';
 import { validateSlideContent } from './layouts/pick';
-import { SHAPE_KEEP_SHARE, SHAPE_SAME_MAX, SHAPE_TARGETS, TALL_SHOT_MIN, TALL_SHOT_TARGETS, isTallShot, photoFitOf, shapeScore, type PhotoFit, type ShapeDraw, type ShapeRotate } from './photoShape';
+import { SHAPE_KEEP_SHARE, SHAPE_SAME_MAX, SHAPE_TARGETS, TALL_SHOT_MIN, TALL_SHOT_TARGETS, cropFits, isTallShot, photoFitOf, shapeScore, type PhotoFit, type ShapeDraw, type ShapeRotate } from './photoShape';
 
 /** The list layouts: a picture goes with them only as a list-with-picture layout. */
 export const RESCUE_LISTS = ['stepper', 'numbered-list', 'checklist', 'numbered-stagger', 'bullet-list', 'pill-stagger', 'step-numeral', 'listicle-numeral'];
@@ -61,7 +61,7 @@ export function mergeIntoSibling(base: Fields, to: string): Fields | null {
 
 /** Is this a good home: the picture fills its slot within the budget, or drawn whole it covers 55% of the slot; a tall screenshot at least 22% of the slide's width. */
 export function goodHome(fit: PhotoFit, p: PicInfo): boolean {
-  if (isTallShot(p)) return fit.widthShare >= TALL_SHOT_MIN;
+  if (isTallShot(p)) return fit.widthShare >= TALL_SHOT_MIN && cropFits(fit, p);
   if (fit.whole) return fit.slotShare >= SHAPE_KEEP_SHARE;
   return fit.crop <= (isScreenshot(p) ? CROP_BUDGET : PHOTO_CROP_BUDGET) + 1e-6;
 }

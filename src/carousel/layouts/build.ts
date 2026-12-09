@@ -14,7 +14,7 @@ import { avatarMarkup, chromeFor, counterToFooter, isPageCounter } from './chrom
 import { measureWidth } from '../../image-engine/draw/text';
 import { avoidChrome } from './chromeAvoid';
 import { cropRect, parseRef } from './images';
-import { containRect, edgeColour, needsContain, SHARP_WHOLE_SHARE } from './pictureFit';
+import { containRect, edgeColour, needsContain, SHARP_WHOLE_SHARE, tallSideCut } from './pictureFit';
 import { dissolveFill, featherMask } from './dissolve';
 import { fillChoice, fillSentence } from './fillSlide';
 import { artDevices } from './artDevices';
@@ -493,7 +493,9 @@ export async function buildSlide(layoutId: string, variant: 0 | 1, fields0: Fiel
       const ref = parseRef(p.src);
       if (p.circle || !ref || !needsContain(p, ref)) continue;
       // Round U part 3: on a full-bleed layout a photo may fill its slot (a cover crop up to 40%) when the important part of it stays inside; otherwise it is drawn whole and dissolves
-      const fc = await fillChoice(layoutId, p, ref, p.src, { pinned: !!o.pinnedPicture });
+      // Round CC: a tall picture whose sides a crop would cut by more than 10% is drawn whole: no fill cuts its sides
+      const tallSide = tallSideCut(p, ref);
+      const fc = tallSide ? null : await fillChoice(layoutId, p, ref, p.src, { pinned: !!o.pinnedPicture });
       if (fc) fills.push({ picture: ref.id, index: i, fill: fc.fill, cut: fc.cut, sides: fc.sides, inside: fc.inside, why: fc.why, ...(fc.auto ? { auto: true } : {}), ...(fc.faces !== undefined ? { faces: fc.faces } : {}) });
       if (fc?.fill) {
         // Round V: no focus point set: the fill is drawn centred on the photo's saliency box (the person's own focus point is kept exactly)
@@ -507,11 +509,13 @@ export async function buildSlide(layoutId: string, variant: 0 | 1, fields0: Fiel
       const inSlot = containRect(slot0, ref, slot0.rx);
       if (ref.photo && (inSlot.w * inSlot.h) / (slot0.w * slot0.h) < SHARP_WHOLE_SHARE - 1e-9) {
         whole.set(i, { rect: inSlot, bg: '', photo: true, sharp: Math.max(12, Math.min(48, st0.radius ?? 28)) });
+        if (tallSide) { notes.push(`picture ${i + 1}: a cover-crop would cut more than 10% of the sides of this tall picture (a phone screen), so it is drawn whole and sharp on the ground.`); continue; }
         notes.push(`picture ${i + 1}: a cover-crop would cut more than 25% of this photo and drawn whole it covers ${Math.round(((inSlot.w * inSlot.h) / (slot0.w * slot0.h)) * 100)}% of its slot, so it is drawn whole and sharp on the ground, with rounded corners.`);
         continue;
       }
       const rect = containRect(p, ref, p.rx);
       whole.set(i, { rect, bg: ref.photo ? '#000000' : (await edgeColour(p.src)) ?? '#808080', photo: !!ref.photo });
+      if (tallSide) { notes.push(`picture ${i + 1}: a cover-crop would cut more than 10% of the sides of this tall picture (a phone screen), so it is drawn whole and its edges dissolve into the slide.`); continue; }
       notes.push(ref.photo ? `picture ${i + 1}: a cover-crop would cut more than 25% of this photo, so it is drawn whole and its edges dissolve into the slide.` : `picture ${i + 1}: a cover-crop would cut more than 10% of it, so it is drawn whole on a panel of its edge colour.`);
     }
     const markupOf = (list: { p: PlanImage; i: number }[]) => list.map(({ p, i }) => {

@@ -18,11 +18,24 @@ export function coverLoss(slot: Slot, ref: PicRef | null): { w: number; h: numbe
   const s = Math.max(slot.w / ref.w, slot.h / ref.h);
   return { w: Math.max(0, 1 - slot.w / (ref.w * s)), h: Math.max(0, 1 - slot.h / (ref.h * s)) };
 }
+/**
+ * Round CC: a tall picture (0.62 wide or narrower: a phone screen, a story) loses no more than 10% of its WIDTH (a screenshot's budget), even when its pixels read as a photo: past that it is
+ * drawn whole. Report 27's 720x1280 Wrapped screenshot was read as a photo and drawn with 22% of its width cut, so the words at its edges were cut. A cut of its top and bottom keeps the
+ * photo budget (it takes whole lines: a status bar, a margin). A switch for before/after comparisons; the app never turns it off.
+ */
+export const tallCropRule = { on: true };
+/** Round CC: the width / height at or under which a picture is tall (photoShape.TALL_SHOT_ASPECT). */
+const TALL_ASPECT = 0.62;
+/** Round CC: a tall photo whose sides a cover-crop would cut by more than 10%. */
+export const tallSideCut = (slot: Slot, ref: PicRef | null): boolean => {
+  if (!tallCropRule.on || !ref || ref.z > 1 || !ref.photo || !ref.w || !ref.h || ref.w / ref.h > TALL_ASPECT) return false;
+  return (coverLoss(slot, ref)?.w ?? 0) > CROP_BUDGET + 1e-6;
+};
 /** Whether the budget says "draw the whole picture". */
 export const needsContain = (slot: Slot, ref: PicRef | null): boolean => {
   if (!ref || ref.z > 1) return false;
   const l = coverLoss(slot, ref);
-  return !!l && Math.max(l.w, l.h) > (ref.photo ? PHOTO_CROP_BUDGET : CROP_BUDGET) + 1e-6;
+  return (!!l && Math.max(l.w, l.h) > (ref.photo ? PHOTO_CROP_BUDGET : CROP_BUDGET) + 1e-6) || tallSideCut(slot, ref);
 };
 /** The picture drawn whole inside the slot, centred. `rx` is the slot's corner radius: the picture keeps inside it by 30% of the radius on every side, so a rounded corner never cuts one of its corners. */
 export function containRect(slot0: Slot, ref: PicRef, rx = 0): Slot {

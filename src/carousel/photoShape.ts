@@ -7,7 +7,8 @@ import type { Look } from './designed';
 import type { SlideSpec } from './designLibrary';
 import { TALL_SHOT_SMALL, tallPicture, withoutImages } from './imagePlace';
 import { fieldsFor, keepsText, type PictureSwap } from './picturePass';
-import { containRect, coverLoss, needsContain, PHOTO_CROP_BUDGET, SHARP_WHOLE_SHARE } from './layouts/pictureFit';
+import { containRect, coverLoss, needsContain, CROP_BUDGET, PHOTO_CROP_BUDGET, SHARP_WHOLE_SHARE, tallCropRule } from './layouts/pictureFit';
+export { tallCropRule };
 import { TEXT_OVER_PICTURE, hasEnoughPictures, imageSlotsOf, imagesNeeded, isScreenshot, makeRef, parseRef, type PicInfo } from './layouts/images';
 import type { Fields } from './layouts';
 import type { PlanImage } from './layouts/types';
@@ -30,6 +31,13 @@ export const TALL_SHOT_MIN = 0.22;
 export const TALL_SHOT_TARGETS = ['phone-frame', 'split-half', 'list-beside-picture', 'art-side-text', 'headline-body-image', 'photo-full-caption', 'cover-art', 'photo-cover', 'portrait-closing'];
 /** Round N part 4: is this picture a tall screenshot? */
 export const isTallShot = (p: { width: number; height: number; content?: string }): boolean => tallPicture(p);
+/**
+ * Round CC: a tall picture (0.62 wide or narrower: a phone screen, a story) loses no more than 10% of its WIDTH, even when its pixels read as a photo (the drawing then shows it whole:
+ * layouts/pictureFit.tallCropRule), and the shape rule never moves one under text. Report 27's 720x1280 Wrapped screenshot was drawn in cover-art with 22% of its width cut.
+ */
+/** Round CC: the fit keeps within the crop budget of its picture: drawn whole, a fill that keeps the subject (Round AG), or a cut within the photo budget whose side cut, for a tall picture, is within 10%. */
+export const cropFits = (f: PhotoFit, p: { width: number; height: number; content?: string }): boolean =>
+  f.whole || !!f.filled || (f.crop <= PHOTO_CROP_BUDGET + 1e-6 && !(tallCropRule.on && isTallShot(p) && (f.sideCrop ?? 0) > CROP_BUDGET + 1e-6));
 /** Round N part 4: is the picture `id` drawn under 22% of the slide's width among a built slide's pictures? */
 export const tallShotTooSmall = (images: DrawnPicture[] | undefined, id: string): boolean => {
   const fit = photoFitOf(images, id, '', 0);
@@ -57,6 +65,8 @@ export interface PhotoFit {
   filled?: boolean;
   /** Round N part 4: the share of the slide's width the picture is drawn at (a tall screenshot needs at least 22%). */
   widthShare: number;
+  /** Round CC: the share of the picture's WIDTH a cover-crop cuts (its sides; 0 when it cuts the top and bottom, or draws it whole). */
+  sideCrop?: number;
 }
 const SLIDE = 1080 * 1350;
 /** A picture as a built slide holds it (its slot after the chrome moved it). */
@@ -75,7 +85,7 @@ export function photoFitOf(images: DrawnPicture[] | undefined, id: string, layou
     return { layout, variant, slotShare: r3((c.w * c.h) / slot), slideShare: r3((c.w * c.h) / SLIDE), crop: 0, whole: true, widthShare: r3(c.w / 1080) };
   }
   const l = coverLoss(p, ref);
-  return { layout, variant, slotShare: 1, slideShare: r3(slot / SLIDE), crop: r3(l ? Math.max(l.w, l.h) : 0), whole: false, widthShare: r3(p.w / 1080) };
+  return { layout, variant, slotShare: 1, slideShare: r3(slot / SLIDE), crop: r3(l ? Math.max(l.w, l.h) : 0), whole: false, widthShare: r3(p.w / 1080), sideCrop: r3(l ? l.w : 0) };
 }
 /** The rule that keeps the writer's layout: the photo fills its slot within the budget, or drawn whole it still covers 55% of the slot. */
 export const looksRight = (f: PhotoFit): boolean => (f.whole ? f.slotShare >= SHAPE_KEEP_SHARE : f.crop <= PHOTO_CROP_BUDGET + 1e-6 || !!f.filled);
@@ -178,12 +188,12 @@ export async function shapePass(specs0: SlideSpec[], look: Look, draw: ShapeDraw
     const before = im0 ? photoFitOf(im0, pic.id, sp.layout, v0) : null;
     if (!before) continue;
     // Round AG: a fill past the 25% budget is kept only when no layout shows the photo at least 15% larger (below), like a large whole photo
-    if (looksRight(before) && !before.whole && !before.filled) {
+    if (looksRight(before) && !before.whole && !before.filled && cropFits(before, pic)) {
       rows.push({ slide: i + 1, picture: pic.id, before, after: before, why: `kept: it fills its slot with ${Math.round(before.crop * 100)}% cut` });
       continue;
     }
     // a photo drawn whole that still covers 55% of its slot keeps the writer's layout, unless a layout fills its slot within the budget and shows it at least 15% larger
-    const keepWhole = looksRight(before);
+    const keepWhole = looksRight(before) && cropFits(before, pic);
     // every picture layout that carries the same words, takes this photo, and keeps the deck's rotation as it is
     const base: SlideSpec = { ...sp, fields: withoutImages(sp.fields) as Fields };
     const look1: Look = { ...look, images: [pic], hasPhoto: true };
@@ -191,9 +201,13 @@ export async function shapePass(specs0: SlideSpec[], look: Look, draw: ShapeDraw
     type Cand = { fit: PhotoFit; spec: SlideSpec };
     const cands: Cand[] = [{ fit: before, spec: sp }];
     // each layout in the variant the deck's rotation gives it, and in its other variant (pinned on the slide, as the hero rule pins one)
-    for (const to of [sp.layout, ...SHAPE_TARGETS.filter((t) => t !== sp.layout)]) {
+    // Round CC: a tall picture may also go to phone-frame (where the tall-screenshot step puts one), when that cuts its sides less
+    const targets = tallCropRule.on && isTallShot(pic) ? [...SHAPE_TARGETS, 'phone-frame'] : SHAPE_TARGETS;
+    for (const to of [sp.layout, ...targets.filter((t) => t !== sp.layout)]) {
       if (imagesNeeded(to) !== 1 || imageSlotsOf(to).length !== 1) continue;
       if (to !== sp.layout && (movedTo[to] ?? 0) >= SHAPE_SAME_MAX) continue;
+      // Round CC: a tall picture is never moved under text (as the tall-screenshot step above)
+      if (to !== sp.layout && tallCropRule.on && isTallShot(pic) && TEXT_OVER_PICTURE.includes(to)) continue;
       const f = to === sp.layout ? (base.fields as Fields) : fieldsFor(base, to, look1);
       if (!f || !keepsText(base.fields, f)) continue;
       const trial = specs.map((s, k) => (k === i ? ({ ...s, layout: to } as SlideSpec) : s));
@@ -208,12 +222,14 @@ export async function shapePass(specs0: SlideSpec[], look: Look, draw: ShapeDraw
         const spec: SlideSpec = { ...sp, layout: to, fields: { ...withoutImages(f), [slot.field]: refStr } as Fields, density: to === sp.layout ? sp.density : undefined, variant: undefined, shaped: pic.id, pictureUpgrade: undefined, ...(pin ? { pin } : {}) };
         const im = await draw(spec, i, v, trial.map((s, k) => (k === i ? spec : s)));
         const fit = im ? photoFitOf(im, pic.id, to, v) : null;
-        if (!fit || (fit.crop > PHOTO_CROP_BUDGET + 1e-6 && !fit.filled)) continue;
+        if (!fit || !cropFits(fit, pic)) continue;
         // Round BY: a tall photo is never moved to where it is drawn under 22% of the slide's width
         if (isTallShot(pic) && fit.widthShare < TALL_SHOT_MIN) continue;
         cands.push({ fit, spec });
       }
     }
+    // Round CC: a tall picture whose sides are cut past 10% keeps its layout only when no layout that keeps every word cuts it less
+    if (!cropFits(before, pic) && cands.length > 1) cands.shift();
     // Round AD: a small whole photo is accepted only when no candidate fits the photo better (fills its slot within the budget, or drawn whole covers 70% of it or more)
     const fitting = cands.filter((c) => !smallWhole(c.fit));
     if (fitting.length && fitting.length < cands.length) cands.splice(0, cands.length, ...fitting);
