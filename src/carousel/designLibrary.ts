@@ -30,6 +30,7 @@ import { FACE_COVER, faceCheckProblem, faceCoverOf, facesOf } from './faceFind';
 import { SLOT_FILL_LAYOUTS } from './layouts/fillSlide';
 import { keepListNumbers } from './listNumbers';
 import { splitRepeatedHeadlines } from './headlineRepeat';
+import { dropSentenceRepeats, repeatNote, type RepeatRow } from './sentenceRepeat';
 import { bulletWhenTitleNamesFirst } from './listTitle';
 import { keepPointingLines } from './pointingLine';
 import { dedupeClosing } from './closingRepeat';
@@ -1512,6 +1513,8 @@ export interface LibraryReport {
   redraws?: number;
   /** Round AW: the sentences the writer cut short and what the code did with each (put back, put back on another layout, or kept shortened). */
   sentenceRestore?: RestoreRow[];
+  /** Round CC: a whole sentence the writer put on two slides, shown once (sentenceRepeat.ts): where it stays, what was taken out, and a slide that only repeats a piece of it. */
+  sentenceRepeats?: RepeatRow[];
   /** The closing as the writer gave it (layout, headline, button, sub line), before the code changed anything. */
   writerClosing?: { layout: string; headline?: string; button?: string; sub?: string };
   /** Optional texts the code trimmed at a word boundary instead of asking the writer again. */
@@ -2325,6 +2328,13 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
       accentNotes.splice(0, accentNotes.length, ...notes);
     }
   }
+  // Round CC: a whole sentence the writer put on two slides is shown once (sentenceRepeat.ts): the weaker slide's field that repeats it is taken out, every word stays on a slide
+  let repeatRows: RepeatRow[] = [];
+  if (!own && req.format === 'carousel' && req.text.trim()) {
+    const dr = dropSentenceRepeats(specs, req.text);
+    specs = dr.specs;
+    repeatRows = dr.rows;
+  }
   // Round N: a photo goes where it looks good: how much of its slot it fills and how much a crop cuts, measured on the slide as drawn (photoShape.ts), no model call
   let shapeRows: ShapeRow[] = [];
   if (look.images?.length && photoShapeRule.on) {
@@ -2723,9 +2733,11 @@ export async function designLibraryDeck(req: WriteRequest, look: Look, handle: s
     ...(tr.trims.length ? { trims: tr.trims } : {}),
     ...(writerClosing ? { writerClosing } : {}),
     ...(restoreRows.length ? { sentenceRestore: restoreRows } : {}),
+    ...(repeatRows.length ? { sentenceRepeats: repeatRows } : {}),
   };
   designed.library = report;
   report.codeAdjustments.push(...restoreRows.map(restoreNote));
+  report.codeAdjustments.push(...repeatRows.map(repeatNote));
   report.codeAdjustments.unshift(...tr.trims.map(trimNote));
   designed.notes.push(...pictureSwaps.map((w) => `Pictures: slide ${w.slide} ${w.from} -> ${w.to} (${w.why})`));
   designed.notes.push(...unreadPictures.map((u) => `Pictures: slide ${u.slide}: ${u.why}`));
