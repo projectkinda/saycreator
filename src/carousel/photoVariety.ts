@@ -11,7 +11,7 @@ import type { Built, Fields } from './layouts';
 import { usedIds, withoutImages } from './imagePlace';
 import { fieldsFor, keepsText, type PictureSwap } from './picturePass';
 import { TEXT_OVER_PICTURE, hasEnoughPictures, imageSlotsOf, imagesNeeded, isScreenshot, type PicInfo } from './layouts/images';
-import { SHAPE_TARGETS, photoFitOf, type ShapeRotate } from './photoShape';
+import { SHAPE_TARGETS, isTallShot, photoFitOf, type ShapeRotate } from './photoShape';
 import { goodHome } from './pictureRescue';
 import { CARD_NO_FACES, CARD_UNREAD, cardSidesOf, variantOfSide } from './photoCard';
 import { BLEED_LAYOUT, BLEED_WHY, bleedPictureRefusal } from './photoTopBleed';
@@ -27,6 +27,14 @@ const NAME: Record<string, string> = { 'photo-card': 'photo with a text card', '
 export const VARIETY_PASSES = 4;
 /** Round AR: the rule is on (a switch for before/after comparisons; the app never turns it off). */
 export const photoVarietyRule = { on: true };
+/**
+ * Round CC: a move never draws a tall picture (a phone screenshot, 0.62 wide or narrower) smaller than it is drawn now. Report 27: the deck-wide rule moved a 720x1280 screenshot from
+ * phone-frame (37% of the slide's width) to the band under the text of art-side-text (about a quarter), above the 22% floor but a thumbnail. Such a move is refused, so the rule tries another
+ * slide of the family, or keeps the arrangement and says why. A switch for before/after comparisons; the app never turns it off.
+ */
+export const tallKeepRule = { on: true };
+/** Round CC: a tall picture may lose this much of its drawn width share (rounding of the drawing) and still count as the same size. */
+const TALL_KEEP_SLACK = 0.005;
 /** Round AW: the deck-wide part of the rule is on (a switch for before/after comparisons; the app never turns it off). */
 export const familyCapRule = { on: true };
 /** Round AW: the families of arrangements the deck-wide rule counts: a photo on the left or on the right is one family (a side split). */
@@ -104,6 +112,15 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
     const say = (to: string, w: string) => { if (why && (to === 'photo-card' || to === BLEED_LAYOUT) && !why.some((x) => x.startsWith(NAME[to]))) why.push(`${NAME[to]}: ${w}`); };
     const numOf = (f: Fields): string | undefined => { const n = String(sp.fields.num ?? '').trim(); return /^\d{1,2}$/.test(n) && !('num' in f) && String(f.headline ?? f.title ?? '').startsWith(`${n}. `) ? n : undefined; };
     const rot0 = rotate(specs);
+    // Round CC: how wide a tall picture is drawn now (measured once per slide): a move may not draw it narrower
+    let nowWidth: number | null | undefined;
+    const widthNow = async (): Promise<number | null> => {
+      if (nowWidth !== undefined) return nowWidth;
+      const v0 = varOf(specs, i);
+      const b0 = await draw(sp, i, v0, specs);
+      nowWidth = b0 ? photoFitOf(picsOf(b0), pic.id, sp.layout, v0)?.widthShare ?? null : null;
+      return nowWidth;
+    };
     const tryOne = async (spec: SlideSpec, v: 0 | 1): Promise<{ spec: SlideSpec; arrangement: Arrangement; after: Arrangement[] } | null> => {
       const trial = specs.map((s, k) => (k === i ? spec : s));
       const rt = rotate(trial);
@@ -114,6 +131,10 @@ export async function varietyPass(specs0: SlideSpec[], look: Look, draw: Variety
       if (got === 'no photo' || !accept(got)) return null;
       const fit = photoFitOf(picsOf(b), pic.id, spec.layout, v);
       if (!fit || !goodHome(fit, pic)) return null;
+      if (tallKeepRule.on && isTallShot(pic)) {
+        const w0 = await widthNow();
+        if (w0 !== null && fit.widthShare < w0 - TALL_KEEP_SLACK) { if (why && !why.some((x) => x.startsWith('tall picture'))) why.push(`tall picture: ${spec.layout} would draw it at ${Math.round(fit.widthShare * 100)}% of the slide's width, smaller than the ${Math.round(w0 * 100)}% it has now`); return null; }
+      }
       // Round AZ: the move may shift the deck's look rotation: the other photo slides whose look changes are drawn in their new look, and a move that makes a NEW neighbouring pair with the
       // same arrangement (the knock-on of the shift) is refused, so the next candidate is tried
       const after = arr.slice();
